@@ -13,6 +13,8 @@ import SwiftUI
 public struct C3NavMapView: View {
     @Bindable private var model: C3NavMapModel
     @State private var gestureStart: MapViewport?
+    /// The last level whose visible tiles were all loaded.
+    @State private var lastCompleteLevelID: Int?
     @Environment(\.displayScale) private var displayScale
 
     public init(model: C3NavMapModel) {
@@ -66,14 +68,23 @@ public struct C3NavMapView: View {
         let tileZoom = scheme.tileZoom(for: viewport.zoom + log2(displayScale))
         let visibleRect = viewport.visibleRect(in: model.viewSize).intersection(manifest.bounds)
         let neededTiles = visibleRect.map { scheme.tiles(covering: $0, zoom: tileZoom, level: levelID) } ?? []
+        let isLevelComplete = neededTiles.allSatisfy { tiles.images[$0] != nil }
 
-        // Draw every loaded tile of this level that's on screen, coarsest first, so that
-        // tiles from other zoom levels fill the gaps while the current ones load.
+        // After switching levels, keep showing the previous one underneath until the new
+        // one has loaded. Tiles are opaque, so the new level's tiles simply cover it.
+        let fallbackLevelID = lastCompleteLevelID == levelID ? nil : lastCompleteLevelID
+
+        // Draw every loaded tile that's on screen: the fallback level first, then this
+        // level, each coarsest first so that tiles from other zooms fill the gaps.
+        func drawOrder(_ tile: TileCoordinate) -> (Int, Int) {
+            (tile.level == levelID ? 1 : 0, tile.z)
+        }
         let drawableTiles = tiles.images
             .filter { tile, _ in
-                tile.level == levelID && visibleRect.map { scheme.rect(for: tile).intersects($0) } == true
+                (tile.level == levelID || tile.level == fallbackLevelID)
+                    && visibleRect.map { scheme.rect(for: tile).intersects($0) } == true
             }
-            .sorted { $0.key.z < $1.key.z }
+            .sorted { drawOrder($0.key) < drawOrder($1.key) }
 
         return Canvas { context, size in
             for (tile, image) in drawableTiles {
@@ -88,6 +99,11 @@ public struct C3NavMapView: View {
         .gesture(panAndZoomGesture)
         .task(id: neededTiles) {
             tiles.request(neededTiles)
+        }
+        .onChange(of: isLevelComplete ? levelID : nil, initial: true) { _, completeLevelID in
+            if let completeLevelID {
+                lastCompleteLevelID = completeLevelID
+            }
         }
     }
 
