@@ -1,0 +1,61 @@
+import Foundation
+
+/// The part of the map a view shows: which map point sits in the middle, and how far
+/// it's zoomed in.
+///
+/// Zoom follows c3nav's web frontend (Leaflet `CRS.Simple`): at zoom `z`, one map meter
+/// spans `2^z` points.
+public struct MapViewport: Hashable, Sendable {
+    public var center: MapPoint
+    public var zoom: Double
+
+    public init(center: MapPoint, zoom: Double) {
+        self.center = center
+        self.zoom = zoom
+    }
+
+    public var pointsPerMeter: Double { pow(2, zoom) }
+
+    /// Converts a map point to a point in a view of the given size.
+    public func screenPoint(for point: MapPoint, in size: CGSize) -> CGPoint {
+        CGPoint(
+            x: size.width / 2 + (point.x - center.x) * pointsPerMeter,
+            y: size.height / 2 - (point.y - center.y) * pointsPerMeter
+        )
+    }
+
+    /// Converts a point in a view of the given size to a map point.
+    public func mapPoint(for screenPoint: CGPoint, in size: CGSize) -> MapPoint {
+        MapPoint(
+            x: center.x + (screenPoint.x - size.width / 2) / pointsPerMeter,
+            y: center.y - (screenPoint.y - size.height / 2) / pointsPerMeter
+        )
+    }
+
+    /// Converts a map rectangle to a rectangle in view coordinates.
+    public func screenRect(for rect: MapRect, in size: CGSize) -> CGRect {
+        let origin = screenPoint(for: MapPoint(x: rect.minX, y: rect.maxY), in: size)
+        let extent = CGSize(width: CGFloat(rect.width * pointsPerMeter), height: CGFloat(rect.height * pointsPerMeter))
+        return CGRect(origin: origin, size: extent)
+    }
+
+    /// The map area covered by a view of the given size.
+    public func visibleRect(in size: CGSize) -> MapRect {
+        let halfWidth = size.width / 2 / pointsPerMeter
+        let halfHeight = size.height / 2 / pointsPerMeter
+        return MapRect(
+            minX: center.x - halfWidth,
+            minY: center.y - halfHeight,
+            maxX: center.x + halfWidth,
+            maxY: center.y + halfHeight
+        )
+    }
+
+    /// The viewport that shows all of `rect` in a view of the given size.
+    public static func fitting(_ rect: MapRect, in size: CGSize, padding: Double = 20) -> MapViewport {
+        let availableWidth = max(size.width - 2 * padding, 1)
+        let availableHeight = max(size.height - 2 * padding, 1)
+        let scale = min(availableWidth / max(rect.width, 1), availableHeight / max(rect.height, 1))
+        return MapViewport(center: rect.center, zoom: log2(scale))
+    }
+}
