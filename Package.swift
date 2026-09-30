@@ -18,5 +18,6 @@ let package = Package(
         .target(name: "C3NavKit"),
         .target(name: "C3NavMap", dependencies: ["C3NavKit"]),
         .testTarget(name: "C3NavKitTests", dependencies: ["C3NavKit"]),
+        .testTarget(name: "C3NavMapTests", dependencies: ["C3NavKit", "C3NavMap"]),
     ]
 )

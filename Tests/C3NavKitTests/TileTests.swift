@@ -68,6 +68,20 @@ struct MapViewportTests {
         #expect(viewport.mapPoint(for: screen, in: size) == point)
     }
 
+    @Test func panningMovesCenterAgainstDrag() {
+        let viewport = MapViewport(center: MapPoint(x: 100, y: 50), zoom: 1)
+        // Dragging right and up by 20 × 10 pt reveals what's left and below, 10 × 5 m away.
+        #expect(viewport.panned(by: CGSize(width: 20, height: -10)).center == MapPoint(x: 90, y: 45))
+    }
+
+    @Test func zoomingKeepsAnchorInPlace() {
+        let viewport = MapViewport(center: MapPoint(x: 100, y: 50), zoom: 0)
+        let anchor = CGPoint(x: 300, y: 100)
+        let zoomed = viewport.zoomed(to: 1, keeping: anchor, in: size)
+        #expect(zoomed == MapViewport(center: MapPoint(x: 150, y: 50), zoom: 1))
+        #expect(zoomed.screenPoint(for: viewport.mapPoint(for: anchor, in: size), in: size) == anchor)
+    }
+
     @Test func fittingShowsWholeRect() {
         let rect = MapRect(minX: 0, minY: 0, maxX: 800, maxY: 200)
         let viewport = MapViewport.fitting(rect, in: size, padding: 0)

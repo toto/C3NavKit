@@ -39,6 +39,25 @@ public struct MapViewport: Hashable, Sendable {
         return CGRect(origin: origin, size: extent)
     }
 
+    /// This viewport after dragging the map content by `translation` points.
+    public func panned(by translation: CGSize) -> MapViewport {
+        var viewport = self
+        viewport.center.x -= Double(translation.width) / pointsPerMeter
+        viewport.center.y += Double(translation.height) / pointsPerMeter
+        return viewport
+    }
+
+    /// This viewport at another zoom, keeping the map point under `anchor` in place.
+    public func zoomed(to zoom: Double, keeping anchor: CGPoint, in size: CGSize) -> MapViewport {
+        let anchorPoint = mapPoint(for: anchor, in: size)
+        var viewport = MapViewport(center: center, zoom: zoom)
+        viewport.center = MapPoint(
+            x: anchorPoint.x - Double(anchor.x - size.width / 2) / viewport.pointsPerMeter,
+            y: anchorPoint.y + Double(anchor.y - size.height / 2) / viewport.pointsPerMeter
+        )
+        return viewport
+    }
+
     /// The map area covered by a view of the given size.
     public func visibleRect(in size: CGSize) -> MapRect {
         let halfWidth = size.width / 2 / pointsPerMeter

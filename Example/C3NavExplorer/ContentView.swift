@@ -23,11 +23,13 @@ struct ContentView: View {
                 .toolbar {
                     ToolbarItemGroup {
                         Button("Zoom Out", systemImage: "minus.magnifyingglass") {
-                            model.zoom(by: -1)
+                            withAnimation { model.zoom(by: -1) }
                         }
+                        .disabled(model.viewport.zoom <= model.minimumZoom)
                         Button("Zoom In", systemImage: "plus.magnifyingglass") {
-                            model.zoom(by: 1)
+                            withAnimation { model.zoom(by: 1) }
                         }
+                        .disabled(model.viewport.zoom >= model.zoomRange.upperBound)
                     }
                     ToolbarItem(placement: .primaryAction) {
                         Menu("Options", systemImage: "ellipsis.circle") {
@@ -70,7 +72,7 @@ private struct DebugOverlay: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text("level \(model.selectedLevel?.title ?? "–")")
-            Text("zoom \(model.viewport.zoom, format: .number.precision(.fractionLength(2)))")
+            Text("zoom \(model.viewport.zoom, format: .number.precision(.fractionLength(2))) (min \(model.minimumZoom, format: .number.precision(.fractionLength(2))))")
             Text("center \(model.viewport.center.x, format: .number.precision(.fractionLength(1))), \(model.viewport.center.y, format: .number.precision(.fractionLength(1)))")
         }
         .font(.caption.monospaced())

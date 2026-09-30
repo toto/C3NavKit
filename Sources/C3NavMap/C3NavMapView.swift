@@ -74,29 +74,25 @@ public struct C3NavMapView: View {
         // one has loaded. Tiles are opaque, so the new level's tiles simply cover it.
         let fallbackLevelID = lastCompleteLevelID == levelID ? nil : lastCompleteLevelID
 
-        // Draw every loaded tile that's on screen: the fallback level first, then this
-        // level, each coarsest first so that tiles from other zooms fill the gaps.
+        // Draw the fallback level first, then this level, each coarsest first so that tiles
+        // from other zooms fill the gaps.
         func drawOrder(_ tile: TileCoordinate) -> (Int, Int) {
             (tile.level == levelID ? 1 : 0, tile.z)
         }
         let drawableTiles = tiles.images
-            .filter { tile, _ in
-                (tile.level == levelID || tile.level == fallbackLevelID)
-                    && visibleRect.map { scheme.rect(for: tile).intersects($0) } == true
-            }
+            .filter { tile, _ in tile.level == levelID || tile.level == fallbackLevelID }
             .sorted { drawOrder($0.key) < drawOrder($1.key) }
+            .map { (tile: $0.key, image: $0.value) }
 
-        return Canvas { context, size in
-            for (tile, image) in drawableTiles {
-                let rect = viewport.screenRect(for: scheme.rect(for: tile), in: size)
-                // Tiles overlap their neighbours by a pixel; draw that overlap too to avoid seams.
-                let overscan = Double(image.cgImage.width) / scheme.tileSize
-                let drawRect = CGRect(origin: rect.origin, size: CGSize(width: rect.width * overscan, height: rect.height * overscan))
-                context.draw(Image(decorative: image.cgImage, scale: 1), in: drawRect)
+        return TileCanvas(viewport: viewport, tiles: drawableTiles, scheme: scheme)
+            .contentShape(Rectangle())
+            .gesture(panAndZoomGesture)
+            .onTapGesture(count: 2) { location in
+                withAnimation(.easeInOut(duration: 0.3)) {
+                    model.zoom(by: 1, around: location)
+                }
             }
-        }
-        .contentShape(Rectangle())
-        .gesture(panAndZoomGesture)
+            .scrollWheelNavigation(model: model)
         .task(id: neededTiles) {
             tiles.request(neededTiles)
         }
@@ -109,32 +105,20 @@ public struct C3NavMapView: View {
 
     // MARK: - Gestures
 
-    // TODO: Scroll-wheel/trackpad panning on macOS, double-tap to zoom, momentum.
+    // TODO: Momentum after drags, two-finger tap to zoom out.
     private var panAndZoomGesture: some Gesture {
         SimultaneousGesture(DragGesture(minimumDistance: 1), MagnifyGesture())
             .onChanged { value in
                 let start = gestureStart ?? model.viewport
                 gestureStart = start
-                var viewport = start
 
                 if let magnify = value.second {
-                    // Zoom around the pinch location: keep the map point under it in place.
-                    let anchor = start.mapPoint(for: magnify.startLocation, in: model.viewSize)
-                    viewport.zoom = start.zoom + log2(magnify.magnification)
-                    let offset = CGPoint(
-                        x: magnify.startLocation.x - model.viewSize.width / 2,
-                        y: magnify.startLocation.y - model.viewSize.height / 2
-                    )
-                    viewport.center = MapPoint(
-                        x: anchor.x - offset.x / viewport.pointsPerMeter,
-                        y: anchor.y + offset.y / viewport.pointsPerMeter
-                    )
+                    // Zoom around the pinch location. Clamp first, so it stays put at the limits.
+                    let zoom = model.clampedZoom(start.zoom + log2(magnify.magnification))
+                    model.setViewport(start.zoomed(to: zoom, keeping: magnify.startLocation, in: model.viewSize))
                 } else if let drag = value.first {
-                    viewport.center.x -= drag.translation.width / viewport.pointsPerMeter
-                    viewport.center.y += drag.translation.height / viewport.pointsPerMeter
+                    model.setViewport(start.panned(by: drag.translation))
                 }
-
-                model.setViewport(viewport)
             }
             .onEnded { _ in
                 gestureStart = nil
@@ -142,9 +126,48 @@ public struct C3NavMapView: View {
     }
 }
 
+/// Draws tiles for a viewport, which animates smoothly when changed `withAnimation`.
+private struct TileCanvas: View, Animatable {
+    var viewport: MapViewport
+    let tiles: [(tile: TileCoordinate, image: TileImage)]
+    let scheme: TileScheme
+
+    // Interpolate the scale and center × scale linearly, rather than zoom and center: then a
+    // map point that has the same screen position before and after (like the location of a
+    // double tap) keeps it throughout the animation.
+    nonisolated var animatableData: AnimatablePair<Double, AnimatablePair<Double, Double>> {
+        get {
+            let scale = viewport.pointsPerMeter
+            return AnimatablePair(scale, AnimatablePair(viewport.center.x * scale, viewport.center.y * scale))
+        }
+        set {
+            let scale = newValue.first
+            viewport = MapViewport(
+                center: MapPoint(x: newValue.second.first / scale, y: newValue.second.second / scale),
+                zoom: log2(scale)
+            )
+        }
+    }
+
+    var body: some View {
+        Canvas { context, size in
+            let visibleRect = viewport.visibleRect(in: size)
+            for (tile, image) in tiles {
+                let tileRect = scheme.rect(for: tile)
+                guard tileRect.intersects(visibleRect) else { continue }
+                let rect = viewport.screenRect(for: tileRect, in: size)
+                // Tiles overlap their neighbours by a pixel; draw that overlap too to avoid seams.
+                let overscan = Double(image.cgImage.width) / scheme.tileSize
+                let drawRect = CGRect(origin: rect.origin, size: CGSize(width: rect.width * overscan, height: rect.height * overscan))
+                context.draw(Image(decorative: image.cgImage, scale: 1), in: drawRect)
+            }
+        }
+    }
+}
+
 extension Color {
-    /// The grey c3nav draws outside of buildings.
-    static let c3navBackground = Color(red: 0.87, green: 0.87, blue: 0.87)
+    /// The grey c3nav tiles use outside of buildings (#dcdcdc).
+    static let c3navBackground = Color(.sRGB, red: 220 / 255, green: 220 / 255, blue: 220 / 255)
 }
 
 #Preview {

@@ -43,11 +43,16 @@ struct MapScreen: View {
   `<level>/<z>/<x>/<y>/<theme>.webp` on newer instances.
 - **Startup data:** `map/bounds/`, `map/settings/` (initial view, tile server, grid) and
   `mapdata/levels/`.
+- **Venue extent:** `bounds` often include lots of empty space (39C3: a 1.1 km square
+  around a 400 m venue), and guests get `null` geometry for buildings and spaces. The
+  best available venue frame is `initial_bounds`, which the minimum zoom is based on.
 
 ## Roadmap
 
 - [x] Tiles, pan/pinch zoom, level picker
-- [ ] macOS scroll-wheel zoom and trackpad panning, double-tap to zoom, momentum
+- [x] Minimum zoom, keeping the venue framed on resize
+- [x] Mouse wheel zoom, trackpad scroll panning (macOS; iPadOS 18+)
+- [ ] Double-tap to zoom, momentum after drags
 - [ ] Disk cache for tiles
 - [ ] Locations: search, highlight, tap to select (`map/locations/`)
 - [ ] Routing (`routing/route/`)
