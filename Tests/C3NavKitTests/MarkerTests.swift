@@ -2,8 +2,8 @@ import AppKit
 import CoreGraphics
 import Foundation
 import Testing
+@testable import C3NavCore
 @testable import C3NavKit
-@testable import C3NavMap
 
 struct MarkerStyleTests {
     @Test(arguments: MarkerStyle.sfSymbolNames.sorted { $0.key < $1.key })
@@ -48,7 +48,7 @@ struct MarkerMetricsTests {
 
 @MainActor
 struct MapModelMarkerTests {
-    /// Entries captured from https://39c3.c3nav.de (trimmed), as in C3NavKitTests.
+    /// Entries captured from https://39c3.c3nav.de (trimmed), as in C3NavCoreTests.
     static let json = """
         [
           {"locationtype": "level", "id": 1, "slug": "level-0", "title": "Level 0", "subtitle": "Level",

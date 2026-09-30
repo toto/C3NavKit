@@ -1,4 +1,4 @@
-import C3NavKit
+import C3NavCore
 import SwiftUI
 
 /// A vertical floor switcher, like the one on the c3nav website.

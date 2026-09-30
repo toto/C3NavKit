@@ -7,8 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
-		C3A100000000000000000010 /* C3NavMap in Frameworks */ = {isa = PBXBuildFile; productRef = C3A100000000000000000020 /* C3NavMap */; };
-		C3A100000000000000000011 /* C3NavKit in Frameworks */ = {isa = PBXBuildFile; productRef = C3A100000000000000000021 /* C3NavKit */; };
+		C3A100000000000000000010 /* C3NavKit in Frameworks */ = {isa = PBXBuildFile; productRef = C3A100000000000000000020 /* C3NavKit */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -28,8 +27,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				C3A100000000000000000010 /* C3NavMap in Frameworks */,
-				C3A100000000000000000011 /* C3NavKit in Frameworks */,
+				C3A100000000000000000010 /* C3NavKit in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -72,8 +70,7 @@
 			);
 			name = C3NavExplorer;
 			packageProductDependencies = (
-				C3A100000000000000000020 /* C3NavMap */,
-				C3A100000000000000000021 /* C3NavKit */,
+				C3A100000000000000000020 /* C3NavKit */,
 			);
 			productName = C3NavExplorer;
 			productReference = C3A100000000000000000001 /* C3NavExplorer.app */;
@@ -306,11 +303,7 @@
 /* End XCLocalSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
-		C3A100000000000000000020 /* C3NavMap */ = {
-			isa = XCSwiftPackageProductDependency;
-			productName = C3NavMap;
-		};
-		C3A100000000000000000021 /* C3NavKit */ = {
+		C3A100000000000000000020 /* C3NavKit */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = C3NavKit;
 		};

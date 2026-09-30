@@ -1,10 +1,10 @@
-# C3NavMap
+# C3NavKit
 
 A SwiftUI component that renders [c3nav](https://github.com/c3nav/c3nav) indoor maps
 (e.g. [39c3.c3nav.de](https://39c3.c3nav.de)) on iOS, macOS and visionOS.
 
 ```swift
-import C3NavMap
+import C3NavKit
 
 struct MapScreen: View {
     @State private var model = C3NavMapModel(instance: URL(string: "https://39c3.c3nav.de")!)
@@ -40,17 +40,37 @@ C3NavMapView(model: model)
     .c3navMarkerStyle(MarkerStyle(color: { $0.groupPriority >= 200 ? .red : MarkerStyle.standardColor(for: $0) }))
 ```
 
+## Search and selection
+
+`model.searchLocations(_:)` searches all levels and ranks results like the c3nav website:
+every word must appear in the title, subtitle, slug or extra search terms (e.g. German
+names), case- and accent-insensitively, and titles starting with the query come first.
+`model.select(_:)` highlights a location, switches to its level and animates the map to
+it. It fits areas into view, zooms points to 3.5, and waits if the map isn't on screen yet.
+The selected location is always shown, even where c3nav wouldn't label it.
+
+```swift
+let results = model.searchLocations("heaven help")
+model.select(results[0])
+
+// Center it in the part of the map your UI doesn't cover, e.g. above a sheet.
+model.select(location, insets: EdgeInsets(top: 0, leading: 0, bottom: sheetHeight, trailing: 0))
+```
+
 ## Layout
 
 | Path | What |
 | --- | --- |
-| `Sources/C3NavKit` | Models, API client and tile math. Foundation only. |
-| `Sources/C3NavMap` | The SwiftUI map view (`C3NavMapView`) and its state (`C3NavMapModel`). |
-| `Tests/C3NavKitTests` | Unit tests for models and layout, including property tests. |
-| `Tests/C3NavMapTests` | Unit tests for the model, marker metrics and styles. |
+| `Sources/C3NavKit` | The SwiftUI map view (`C3NavMapView`), its state (`C3NavMapModel`) and marker rendering. Re-exports C3NavCore. |
+| `Sources/C3NavCore` | Models, API client, tile math, search and marker layout. No UI. |
+| `Tests/C3NavCoreTests` | Unit tests for models and layout, including property tests. |
+| `Tests/C3NavKitTests` | Unit tests for the model, marker metrics and styles. |
 | `Example/C3NavExplorer.xcodeproj` | Multiplatform app for exploring the component. |
 
 ## Getting started
+
+- **In your app:** add this package and depend on the `C3NavKit` product; `import C3NavKit`
+  gives you everything. `C3NavCore` is the same without UI, e.g. for widgets or servers.
 
 - **Explorer app:** open `Example/C3NavExplorer.xcodeproj` (it references the package
   locally, so you can edit both in one window), pick a destination and run. For a device,
@@ -87,7 +107,8 @@ C3NavMapView(model: model)
 - [x] Location markers: zoom-dependent, strictly prioritized, no overlaps, tap to select
 - [ ] Momentum after drags
 - [ ] Disk cache for tiles and locations
-- [ ] Location search and details
+- [x] Location search across levels, select to fly there
+- [ ] Location details (`map/locations/{id}/display/`), group search (e.g. all WCs)
 - [ ] Routing (`routing/route/`)
 - [ ] User position (`positioning/locate/`)
 - [ ] Map themes and the coordinate grid

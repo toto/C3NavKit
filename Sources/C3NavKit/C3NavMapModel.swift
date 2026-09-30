@@ -1,7 +1,8 @@
-import C3NavKit
+import C3NavCore
 import CoreGraphics
 import Foundation
 import Observation
+import SwiftUI
 
 /// State of a ``C3NavMapView``: which instance, level and area it shows.
 ///
@@ -61,6 +62,14 @@ public final class C3NavMapModel {
     @ObservationIgnored private let makeMarker: MarkerProvider
     @ObservationIgnored private var placementCache: [PlacementKey: [MarkerPlacement]] = [:]
     @ObservationIgnored private var footprintCache: [FootprintKey: MarkerFootprint] = [:]
+    /// A location selected before the map could show it; moved to once it can.
+    @ObservationIgnored private var pendingFocus: Focus?
+
+    private struct Focus {
+        let location: Location
+        let zoom: Double?
+        let insets: EdgeInsets
+    }
 
     private struct PlacementKey: Hashable {
         let levelID: Int
@@ -148,13 +157,83 @@ public final class C3NavMapModel {
         if followsInitialBounds {
             fitInitialBounds()
         }
+        focusPendingLocation()
     }
 
-    // MARK: - Markers
+    // MARK: - Search and selection
 
     public var selectedLocation: Location? {
         selectedLocationID.flatMap { locations?.location(id: $0) }
     }
+
+    /// Finds locations on all levels, ranked like the c3nav website ranks them. Empty until
+    /// ``locations`` are loaded. See ``LocationCatalog/search(_:limit:)``.
+    public func searchLocations(_ query: String, limit: Int = 50) -> [Location] {
+        locations?.search(query, limit: limit) ?? []
+    }
+
+    /// Selects a location, switches to its level and moves the map to it.
+    ///
+    /// The selected location's marker is always shown, whatever the zoom. If the map isn't
+    /// on screen yet, it moves there as soon as it is.
+    ///
+    /// - Parameters:
+    ///   - zoom: The zoom to show the location at. By default, areas with bounds are
+    ///     fitted into the view, and points are shown at zoom 3.5 or closer.
+    ///   - insets: Parts of the view covered by your UI, e.g. a sheet. The location is
+    ///     centered in the rest.
+    public func select(_ location: Location, animated: Bool = true, zoom: Double? = nil, insets: EdgeInsets = EdgeInsets()) {
+        selectedLocationID = location.id
+        guard let point = location.point else { return }
+        selectedLevelID = point.levelID
+
+        let focus = Focus(location: location, zoom: zoom, insets: insets)
+        guard let target = viewport(for: focus) else {
+            pendingFocus = focus
+            return
+        }
+        pendingFocus = nil
+        if animated {
+            withAnimation(.smooth(duration: 0.6)) {
+                setViewport(target)
+            }
+        } else {
+            setViewport(target)
+        }
+    }
+
+    /// The viewport showing a focused location, or `nil` if the map isn't ready for it.
+    private func viewport(for focus: Focus) -> MapViewport? {
+        guard manifest != nil, viewSize.width > 0, viewSize.height > 0, let point = focus.location.point?.point else { return nil }
+
+        let insets = focus.insets
+        let visibleSize = CGSize(
+            width: max(viewSize.width - insets.leading - insets.trailing, 1),
+            height: max(viewSize.height - insets.top - insets.bottom, 1)
+        )
+        var zoom: Double
+        if let requested = focus.zoom {
+            zoom = requested
+        } else if let bounds = focus.location.bounds, bounds.width > 0, bounds.height > 0 {
+            zoom = min(MapViewport.fitting(bounds, in: visibleSize, padding: 32).zoom, 4.5)
+        } else {
+            zoom = max(viewport.zoom, 3.5)
+        }
+        zoom = clampedZoom(zoom)
+
+        // Put the point in the middle of the visible part of the view.
+        let scale = pow(2, zoom)
+        let offset = CGPoint(x: (insets.leading - insets.trailing) / 2, y: (insets.top - insets.bottom) / 2)
+        return MapViewport(center: MapPoint(x: point.x - offset.x / scale, y: point.y + offset.y / scale), zoom: zoom)
+    }
+
+    private func focusPendingLocation() {
+        guard let focus = pendingFocus, let target = viewport(for: focus) else { return }
+        pendingFocus = nil
+        setViewport(target)
+    }
+
+    // MARK: - Markers
 
     public func markers(onLevel levelID: Int) -> [MapMarker] {
         markersByLevel[levelID] ?? []
@@ -168,11 +247,23 @@ public final class C3NavMapModel {
     public func markerPlacements(onLevel levelID: Int, atZoom zoom: Double) -> [MarkerPlacement] {
         // Read the observed inputs before the cache lookup, so every caller observes them
         // and updates when markers or the selection change.
-        let markers = markers(onLevel: levelID)
+        var markers = markers(onLevel: levelID)
         let selectedID = selectedLocationID
         let key = PlacementKey(levelID: levelID, zoomStep: Int((zoom * 10).rounded(.down)), selectedID: selectedID)
         if let cached = placementCache[key] {
             return cached
+        }
+
+        // The selected location is always shown: give it a marker if it has none (like
+        // locations c3nav doesn't label), and show it as a pin, as a selected label would
+        // look like any other.
+        if let selectedID, !markers.contains(where: { $0.id == selectedID }),
+           let catalog = locations, let location = catalog.location(id: selectedID),
+           location.point?.levelID == levelID, let marker = MapMarker(anyLocation: location, catalog: catalog) {
+            markers.append(marker)
+        }
+        if let index = markers.firstIndex(where: { $0.id == selectedID }), markers[index].style == .label {
+            markers[index].style = .pin
         }
 
         let footprints = Dictionary(
@@ -261,6 +352,7 @@ public final class C3NavMapModel {
             // Keep the center and scale, but respect the new minimum zoom.
             viewport = constrained(viewport)
         }
+        focusPendingLocation()
     }
 
     private func fitInitialBounds() {

@@ -30,6 +30,10 @@ public struct Location: Identifiable, Hashable, Sendable {
     public let bounds: MapRect?
     /// IDs of the ``LocationGroup``s the location belongs to.
     public let groupIDs: [Int]
+    /// Extra words the location can be found by, e.g. its German title.
+    public let searchTerms: String
+    /// Whether the location should show up in search results.
+    public let canSearch: Bool
 
     public init(
         id: Int,
@@ -42,7 +46,9 @@ public struct Location: Identifiable, Hashable, Sendable {
         labelSettings: LabelSettings? = nil,
         point: LevelPoint? = nil,
         bounds: MapRect? = nil,
-        groupIDs: [Int] = []
+        groupIDs: [Int] = [],
+        searchTerms: String = "",
+        canSearch: Bool = true
     ) {
         self.id = id
         self.kind = kind
@@ -55,6 +61,8 @@ public struct Location: Identifiable, Hashable, Sendable {
         self.point = point
         self.bounds = bounds
         self.groupIDs = groupIDs
+        self.searchTerms = searchTerms
+        self.canSearch = canSearch
     }
 }
 
@@ -73,6 +81,8 @@ extension Location: Decodable {
         case point
         case bounds
         case groupIDs = "groups"
+        case searchTerms = "addSearch"
+        case canSearch
     }
 
     public init(from decoder: any Decoder) throws {
@@ -96,7 +106,9 @@ extension Location: Decodable {
             labelSettings: try container.decodeIfPresent(LabelSettings.self, forKey: .labelSettings),
             point: try container.decodeIfPresent(LevelPoint.self, forKey: .point),
             bounds: try container.decodeIfPresent(MapRect.self, forKey: .bounds),
-            groupIDs: try container.decodeIfPresent([Int].self, forKey: .groupIDs) ?? []
+            groupIDs: try container.decodeIfPresent([Int].self, forKey: .groupIDs) ?? [],
+            searchTerms: try container.decodeIfPresent(String.self, forKey: .searchTerms) ?? "",
+            canSearch: try container.decodeIfPresent(Bool.self, forKey: .canSearch) ?? true
         )
     }
 }

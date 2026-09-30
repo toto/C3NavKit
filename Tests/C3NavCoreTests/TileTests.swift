@@ -1,7 +1,7 @@
 import CoreGraphics
 import Foundation
 import Testing
-@testable import C3NavKit
+@testable import C3NavCore
 
 struct TileSchemeTests {
     let scheme = TileScheme.c3nav
