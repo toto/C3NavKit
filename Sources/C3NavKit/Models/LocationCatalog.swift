@@ -7,12 +7,14 @@ public struct LocationCatalog: Sendable {
 
     private let locationsByID: [Int: Location]
     private let groupsByID: [Int: LocationGroup]
+    let searchIndex: LocationSearchIndex
 
     public init(locations: [Location], groups: [LocationGroup]) {
         self.locations = locations
         self.groups = groups
         locationsByID = Dictionary(locations.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         groupsByID = Dictionary(groups.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        searchIndex = LocationSearchIndex(locations: locations)
     }
 
     public func location(id: Int) -> Location? {

@@ -34,7 +34,13 @@ public struct MarkerStyle: Sendable {
 
     /// The SF Symbol for the marker's c3nav icon, or a pin if there's no match.
     public static func standardSymbolName(for marker: MapMarker) -> String {
-        marker.icon.flatMap { sfSymbolNames[$0] } ?? "mappin"
+        standardSymbolName(forIcon: marker.icon)
+    }
+
+    /// The SF Symbol for a c3nav icon name, e.g. from ``Location/icon``, or a pin if
+    /// there's no match. Handy for showing search results like their markers.
+    public static func standardSymbolName(forIcon icon: String?) -> String {
+        icon.flatMap { sfSymbolNames[$0] } ?? "mappin"
     }
 
     /// SF Symbols for the [Material Symbols](https://fonts.google.com/icons) names c3nav

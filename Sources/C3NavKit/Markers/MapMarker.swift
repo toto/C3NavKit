@@ -63,7 +63,18 @@ public struct MapMarker: Identifiable, Hashable, Sendable {
     /// The default marker for a location. Like the c3nav website's labels, this covers
     /// every location with a point and label settings; others return `nil`.
     public init?(location: Location, catalog: LocationCatalog) {
-        guard let point = location.point, let settings = location.labelSettings else { return nil }
+        guard let settings = location.labelSettings else { return nil }
+        self.init(location: location, catalog: catalog, labelSettings: settings)
+    }
+
+    /// A marker for any location with a point, even one c3nav doesn't label, e.g. to show
+    /// a selected location that has no marker of its own.
+    public init?(anyLocation location: Location, catalog: LocationCatalog) {
+        self.init(location: location, catalog: catalog, labelSettings: location.labelSettings ?? LabelSettings())
+    }
+
+    private init?(location: Location, catalog: LocationCatalog, labelSettings settings: LabelSettings) {
+        guard let point = location.point else { return nil }
         let groups = catalog.groups(of: location).sorted {
             $0.priority != $1.priority ? $0.priority > $1.priority : $0.id < $1.id
         }

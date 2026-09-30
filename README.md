@@ -40,6 +40,23 @@ C3NavMapView(model: model)
     .c3navMarkerStyle(MarkerStyle(color: { $0.groupPriority >= 200 ? .red : MarkerStyle.standardColor(for: $0) }))
 ```
 
+## Search and selection
+
+`model.searchLocations(_:)` searches all levels and ranks results like the c3nav website:
+every word must appear in the title, subtitle, slug or extra search terms (e.g. German
+names), case- and accent-insensitively, and titles starting with the query come first.
+`model.select(_:)` highlights a location, switches to its level and animates the map to
+it. It fits areas into view, zooms points to 3.5, and waits if the map isn't on screen yet.
+The selected location is always shown, even where c3nav wouldn't label it.
+
+```swift
+let results = model.searchLocations("heaven help")
+model.select(results[0])
+
+// Center it in the part of the map your UI doesn't cover, e.g. above a sheet.
+model.select(location, insets: EdgeInsets(top: 0, leading: 0, bottom: sheetHeight, trailing: 0))
+```
+
 ## Layout
 
 | Path | What |
@@ -87,7 +104,8 @@ C3NavMapView(model: model)
 - [x] Location markers: zoom-dependent, strictly prioritized, no overlaps, tap to select
 - [ ] Momentum after drags
 - [ ] Disk cache for tiles and locations
-- [ ] Location search and details
+- [x] Location search across levels, select to fly there
+- [ ] Location details (`map/locations/{id}/display/`), group search (e.g. all WCs)
 - [ ] Routing (`routing/route/`)
 - [ ] User position (`positioning/locate/`)
 - [ ] Map themes and the coordinate grid

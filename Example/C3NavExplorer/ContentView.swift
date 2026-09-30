@@ -6,6 +6,7 @@ struct ContentView: View {
     @State private var instance = Instance.default
     @State private var model = C3NavMapModel(instance: Instance.default.url)
     @State private var showsDebugInfo = true
+    @State private var showsSearch = false
 
     var body: some View {
         NavigationStack {
@@ -16,11 +17,21 @@ struct ContentView: View {
                             .padding()
                     }
                 }
+                // Search in a sheet, so the keyboard never moves or covers the map.
+                .sheet(isPresented: $showsSearch) {
+                    LocationSearchSheet(model: model, instanceName: instance.name)
+                }
                 .navigationTitle(instance.name)
                 #if os(iOS)
                 .navigationBarTitleDisplayMode(.inline)
                 #endif
                 .toolbar {
+                    ToolbarItem(placement: .navigation) {
+                        Button("Search", systemImage: "magnifyingglass") {
+                            showsSearch = true
+                        }
+                        .keyboardShortcut("f")
+                    }
                     ToolbarItemGroup {
                         Button("Zoom Out", systemImage: "minus.magnifyingglass") {
                             withAnimation { model.zoom(by: -1) }
@@ -65,6 +76,66 @@ struct Instance: Identifiable, Hashable {
     ]
 
     static let `default` = known[0]
+}
+
+/// Finds locations on all levels; picking one selects it and moves the map there.
+private struct LocationSearchSheet: View {
+    let model: C3NavMapModel
+    let instanceName: String
+    @State private var query = ""
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            let results = model.searchLocations(query, limit: 50)
+            List(results) { location in
+                Button {
+                    model.select(location)
+                    dismiss()
+                } label: {
+                    SearchResultRow(location: location)
+                }
+                .buttonStyle(.plain)
+            }
+            .overlay {
+                if !query.isEmpty && results.isEmpty {
+                    ContentUnavailableView.search(text: query)
+                }
+            }
+            .searchable(text: $query, prompt: "Search \(instanceName)")
+            .autocorrectionDisabled()
+            .navigationTitle("Search")
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+            }
+        }
+        #if os(macOS)
+        .frame(minWidth: 420, minHeight: 480)
+        #endif
+    }
+}
+
+/// A search result with the same icon as its marker.
+private struct SearchResultRow: View {
+    let location: Location
+
+    var body: some View {
+        Label {
+            VStack(alignment: .leading) {
+                Text(location.title)
+                Text(location.subtitle)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        } icon: {
+            Image(systemName: MarkerStyle.standardSymbolName(forIcon: location.icon))
+        }
+    }
 }
 
 /// Shows the raw viewport state while exploring the component.
