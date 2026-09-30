@@ -38,6 +38,8 @@ struct ContentView: View {
                                     Text(instance.name).tag(instance)
                                 }
                             }
+                            Toggle("Markers", systemImage: "mappin.and.ellipse", isOn: $model.showsMarkers)
+                            Toggle("Marker Frames", systemImage: "rectangle.dashed", isOn: $model.showsMarkerFrames)
                             Toggle("Debug Info", systemImage: "ladybug", isOn: $showsDebugInfo)
                         }
                     }
@@ -74,6 +76,15 @@ private struct DebugOverlay: View {
             Text("level \(model.selectedLevel?.title ?? "–")")
             Text("zoom \(model.viewport.zoom, format: .number.precision(.fractionLength(2))) (min \(model.minimumZoom, format: .number.precision(.fractionLength(2))))")
             Text("center \(model.viewport.center.x, format: .number.precision(.fractionLength(1))), \(model.viewport.center.y, format: .number.precision(.fractionLength(1)))")
+            if let levelID = model.selectedLevelID {
+                let zoom = model.viewport.zoom
+                let candidates = model.markers(onLevel: levelID).filter { $0.isVisible(atZoom: zoom) }.count
+                Text("markers \(model.markerPlacements(onLevel: levelID, atZoom: zoom).count) of \(candidates)")
+            }
+            if let location = model.selectedLocation {
+                Text("selected \(location.title)")
+                Text(location.subtitle)
+            }
         }
         .font(.caption.monospaced())
         .padding(8)

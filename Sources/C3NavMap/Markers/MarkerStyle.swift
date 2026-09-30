@@ -1,0 +1,132 @@
+import C3NavKit
+import SwiftUI
+
+/// How markers look: their color and icon.
+///
+/// ```swift
+/// C3NavMapView(model: model)
+///     .c3navMarkerStyle(MarkerStyle(
+///         color: { $0.groupPriority >= 180 ? .red : MarkerStyle.standardColor(for: $0) },
+///         symbolName: MarkerStyle.standardSymbolName(for:)
+///     ))
+/// ```
+public struct MarkerStyle: Sendable {
+    /// The pin color. The label is drawn in a darker shade of it.
+    public var color: @Sendable (MapMarker) -> Color
+    /// An SF Symbol name for the pin's icon.
+    public var symbolName: @Sendable (MapMarker) -> String
+
+    public init(
+        color: @escaping @Sendable (MapMarker) -> Color = MarkerStyle.standardColor(for:),
+        symbolName: @escaping @Sendable (MapMarker) -> String = MarkerStyle.standardSymbolName(for:)
+    ) {
+        self.color = color
+        self.symbolName = symbolName
+    }
+
+    public static let standard = MarkerStyle()
+
+    /// A vivid version of the marker's group color, which c3nav uses as a pastel to fill
+    /// areas, so pins match the map. Markers without a group color get a neutral blue.
+    public static func standardColor(for marker: MapMarker) -> Color {
+        Color(rgb: marker.groupColor.map(pinColor(fromGroupColor:)) ?? defaultPinColor)
+    }
+
+    /// The SF Symbol for the marker's c3nav icon, or a pin if there's no match.
+    public static func standardSymbolName(for marker: MapMarker) -> String {
+        marker.icon.flatMap { sfSymbolNames[$0] } ?? "mappin"
+    }
+
+    /// SF Symbols for the [Material Symbols](https://fonts.google.com/icons) names c3nav
+    /// uses. Extend it by passing your own `symbolName` closure.
+    public static let sfSymbolNames: [String: String] = [
+        "accessible": "figure.roll",
+        "apparel": "tshirt.fill",
+        "bakery_dining": "birthday.cake.fill",
+        "blind": "hand.point.up.braille.fill",
+        "block": "nosign",
+        "burst_mode": "square.stack.fill",
+        "call": "phone.fill",
+        "category": "square.grid.2x2.fill",
+        "checkroom": "hanger",
+        "chip": "cpu.fill",
+        "cloud": "cloud.fill",
+        "cloud_queue": "cloud.fill",
+        "coffee": "cup.and.saucer.fill",
+        "contacts": "person.text.rectangle.fill",
+        "cooking": "frying.pan.fill",
+        "cruelty_free": "hare.fill",
+        "deceased": "leaf.fill",
+        "deployed_code_account": "shippingbox.fill",
+        "dialpad": "circle.grid.3x3.fill",
+        "directions": "arrow.triangle.turn.up.right.diamond.fill",
+        "door_front": "door.left.hand.closed",
+        "door_open": "door.left.hand.open",
+        "e911_emergency": "staroflife.fill",
+        "elevator": "arrow.up.arrow.down",
+        "emergency": "staroflife.fill",
+        "floor": "square.3.layers.3d",
+        "group": "person.3.fill",
+        "hearing": "ear.fill",
+        "info": "info",
+        "keyboard": "keyboard.fill",
+        "layers": "square.3.layers.3d",
+        "local_bar": "wineglass.fill",
+        "local_hospital": "cross.fill",
+        "local_parking": "parkingsign",
+        "local_post_office": "envelope.fill",
+        "lock": "lock.fill",
+        "masks": "theatermasks.fill",
+        "mic": "mic.fill",
+        "music_note": "music.note",
+        "pedal_bike": "bicycle",
+        "pets": "pawprint.fill",
+        "phone": "phone.fill",
+        "railway_alert": "train.side.front.car",
+        "record_voice_over": "person.wave.2.fill",
+        "restaurant": "fork.knife",
+        "save": "square.and.arrow.down.fill",
+        "school": "graduationcap.fill",
+        "scuba_diving": "figure.pool.swim",
+        "settings_input_antenna": "antenna.radiowaves.left.and.right",
+        "signpost": "signpost.right.fill",
+        "spatial_tracking": "dot.radiowaves.left.and.right",
+        "store": "bag.fill",
+        "train": "tram.fill",
+        "tsunami": "water.waves",
+        "tv": "tv.fill",
+        "verified_user": "checkmark.shield.fill",
+        "videocam": "video.fill",
+        "volume_off": "speaker.slash.fill",
+        "waving_hand": "hand.wave.fill",
+        "wc": "toilet.fill",
+        "wheelchair_pickup": "figure.roll",
+    ]
+
+    static let defaultPinColor = SRGBColor(hue: 0.6, saturation: 0.45, brightness: 0.7)
+
+    /// Keeps the hue of c3nav's pastel group colors, but saturates and darkens them
+    /// enough for a white icon to stand out.
+    static func pinColor(fromGroupColor color: SRGBColor) -> SRGBColor {
+        let (hue, saturation, _) = color.hsb
+        guard saturation > 0.08 else { return SRGBColor(hue: 0, saturation: 0, brightness: 0.55) }
+        return SRGBColor(hue: hue, saturation: min(max(saturation * 2.5, 0.5), 0.85), brightness: 0.8)
+    }
+}
+
+extension EnvironmentValues {
+    @Entry var c3navMarkerStyle = MarkerStyle.standard
+}
+
+extension View {
+    /// Sets how markers in ``C3NavMapView``s look.
+    public func c3navMarkerStyle(_ style: MarkerStyle) -> some View {
+        environment(\.c3navMarkerStyle, style)
+    }
+}
+
+extension Color {
+    init(rgb: SRGBColor) {
+        self.init(.sRGB, red: rgb.red, green: rgb.green, blue: rgb.blue)
+    }
+}

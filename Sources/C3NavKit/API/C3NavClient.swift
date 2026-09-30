@@ -34,6 +34,11 @@ public struct C3NavClient: Sendable {
         try await get("mapdata/levels/")
     }
 
+    /// All locations and location groups. This is a big response (about 800 KB on 39C3).
+    public func locations() async throws -> LocationCatalog {
+        try await get("map/locations/full/")
+    }
+
     /// Fetches bounds, settings and levels in parallel.
     public func manifest() async throws -> MapManifest {
         async let bounds = self.bounds()

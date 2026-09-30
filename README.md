@@ -15,13 +15,39 @@ struct MapScreen: View {
 }
 ```
 
+## Markers
+
+The map shows c3nav's labelled locations (POIs, assemblies, hall names, …) as round
+pins with labels, like Apple Maps. Markers never overlap and are strictly prioritized: a
+marker is only hidden, or loses its label, because of markers ranked before it. Ranking,
+in order: the selected location, `MapMarker.rank`, markers still within their zoom range,
+lower `min_zoom`, higher group priority, larger font size, lower ID. See
+`MarkerLayoutEngine` for the details and guarantees.
+
+Tapping a marker sets `model.selectedLocationID` (tapping the map clears it), and
+`model.selectedLocation` gives you the full `Location`.
+
+```swift
+// Choose which locations get markers, and favor some.
+let model = C3NavMapModel(client: C3NavClient(baseURL: url)) { location, catalog in
+    guard location.kind != .space, var marker = MapMarker(location: location, catalog: catalog) else { return nil }
+    marker.rank = favorites.contains(location.id) ? 1 : 0
+    return marker
+}
+
+// Change colors or icons.
+C3NavMapView(model: model)
+    .c3navMarkerStyle(MarkerStyle(color: { $0.groupPriority >= 200 ? .red : MarkerStyle.standardColor(for: $0) }))
+```
+
 ## Layout
 
 | Path | What |
 | --- | --- |
 | `Sources/C3NavKit` | Models, API client and tile math. Foundation only. |
 | `Sources/C3NavMap` | The SwiftUI map view (`C3NavMapView`) and its state (`C3NavMapModel`). |
-| `Tests/C3NavKitTests` | Swift Testing unit tests. |
+| `Tests/C3NavKitTests` | Unit tests for models and layout, including property tests. |
+| `Tests/C3NavMapTests` | Unit tests for the model, marker metrics and styles. |
 | `Example/C3NavExplorer.xcodeproj` | Multiplatform app for exploring the component. |
 
 ## Getting started
@@ -29,7 +55,7 @@ struct MapScreen: View {
 - **Explorer app:** open `Example/C3NavExplorer.xcodeproj` (it references the package
   locally, so you can edit both in one window), pick a destination and run. For a device,
   set your team under *Signing & Capabilities*.
-- **Tests:** `swift test`. Add `C3NAV_LIVE_TESTS=1` to also run the test that talks to
+- **Tests:** `swift test`. Add `C3NAV_LIVE_TESTS=1` to also run the tests that talk to
   the real server.
 
 ## How c3nav maps work
@@ -46,15 +72,22 @@ struct MapScreen: View {
 - **Venue extent:** `bounds` often include lots of empty space (39C3: a 1.1 km square
   around a 400 m venue), and guests get `null` geometry for buildings and spaces. The
   best available venue frame is `initial_bounds`, which the minimum zoom is based on.
+- **Locations:** `map/locations/full/` returns all locations and groups in one array
+  (about 800 KB on 39C3). Labelled ones have `point` (`[level, x, y]`) and
+  `effective_label_settings` (`min_zoom`, `max_zoom`, `font_size`, in the same zoom units as
+  the map). Icons are [Material Symbols](https://fonts.google.com/icons) names; group
+  colors are pastels for filling areas. Many slugs are `null`; `effective_slug` isn't.
 
 ## Roadmap
 
 - [x] Tiles, pan/pinch zoom, level picker
 - [x] Minimum zoom, keeping the venue framed on resize
 - [x] Mouse wheel zoom, trackpad scroll panning (macOS; iPadOS 18+)
-- [ ] Double-tap to zoom, momentum after drags
-- [ ] Disk cache for tiles
-- [ ] Locations: search, highlight, tap to select (`map/locations/`)
+- [x] Double-tap to zoom
+- [x] Location markers: zoom-dependent, strictly prioritized, no overlaps, tap to select
+- [ ] Momentum after drags
+- [ ] Disk cache for tiles and locations
+- [ ] Location search and details
 - [ ] Routing (`routing/route/`)
 - [ ] User position (`positioning/locate/`)
 - [ ] Map themes and the coordinate grid

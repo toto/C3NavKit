@@ -1,0 +1,74 @@
+import Foundation
+
+/// A group of locations, e.g. "Bar" or "WC", from `/api/v2/map/locations/full/`.
+public struct LocationGroup: Identifiable, Hashable, Sendable {
+    public let id: Int
+    /// Identifies the group in c3nav URLs, e.g. `wc`.
+    public let slug: String
+    public let title: String
+    public let categoryID: Int
+    /// Higher is more important, e.g. Helpdesk 200, Assembly 180, Project 140.
+    public let priority: Int
+    public let hierarchy: Int
+    /// The (usually pastel) color c3nav fills the group's areas with.
+    public let color: SRGBColor?
+    /// A Material Symbols name, e.g. `local_bar`.
+    public let icon: String?
+    public let locationIDs: [Int]
+
+    public init(
+        id: Int,
+        slug: String,
+        title: String,
+        categoryID: Int = 0,
+        priority: Int = 0,
+        hierarchy: Int = 0,
+        color: SRGBColor? = nil,
+        icon: String? = nil,
+        locationIDs: [Int] = []
+    ) {
+        self.id = id
+        self.slug = slug
+        self.title = title
+        self.categoryID = categoryID
+        self.priority = priority
+        self.hierarchy = hierarchy
+        self.color = color
+        self.icon = icon
+        self.locationIDs = locationIDs
+    }
+}
+
+extension LocationGroup: Decodable {
+    private enum CodingKeys: String, CodingKey {
+        case id
+        case slug
+        case effectiveSlug
+        case title
+        case categoryID = "category"
+        case priority
+        case hierarchy
+        case color
+        case icon = "effectiveIcon"
+        case locationIDs = "locations"
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            id: try container.decode(Int.self, forKey: .id),
+            // Many locations have no slug of their own; the effective one (e.g. `s:51`)
+            // is what c3nav uses in URLs.
+            slug: try container.decodeIfPresent(String.self, forKey: .effectiveSlug)
+                ?? container.decodeIfPresent(String.self, forKey: .slug)
+                ?? String(container.decode(Int.self, forKey: .id)),
+            title: try container.decode(String.self, forKey: .title),
+            categoryID: try container.decodeIfPresent(Int.self, forKey: .categoryID) ?? 0,
+            priority: try container.decodeIfPresent(Int.self, forKey: .priority) ?? 0,
+            hierarchy: try container.decodeIfPresent(Int.self, forKey: .hierarchy) ?? 0,
+            color: try container.decodeIfPresent(String.self, forKey: .color).flatMap(SRGBColor.init(hex:)),
+            icon: try container.decodeIfPresent(String.self, forKey: .icon),
+            locationIDs: try container.decodeIfPresent([Int].self, forKey: .locationIDs) ?? []
+        )
+    }
+}

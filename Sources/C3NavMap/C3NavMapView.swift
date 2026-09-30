@@ -40,7 +40,7 @@ public struct C3NavMapView: View {
                 }
             case .loaded(let manifest):
                 if let tiles = model.tiles, let levelID = model.selectedLevelID {
-                    tileLayer(manifest: manifest, tiles: tiles, levelID: levelID)
+                    mapLayers(manifest: manifest, tiles: tiles, levelID: levelID)
                 }
             }
         }
@@ -59,9 +59,9 @@ public struct C3NavMapView: View {
         }
     }
 
-    // MARK: - Tiles
+    // MARK: - Tiles and markers
 
-    private func tileLayer(manifest: MapManifest, tiles: TileStore, levelID: Int) -> some View {
+    private func mapLayers(manifest: MapManifest, tiles: TileStore, levelID: Int) -> some View {
         let viewport = model.viewport
         let scheme = model.tileScheme
         // Request tiles at the display's pixel density, so they stay sharp on Retina screens.
@@ -84,15 +84,24 @@ public struct C3NavMapView: View {
             .sorted { drawOrder($0.key) < drawOrder($1.key) }
             .map { (tile: $0.key, image: $0.value) }
 
-        return TileCanvas(viewport: viewport, tiles: drawableTiles, scheme: scheme)
-            .contentShape(Rectangle())
-            .gesture(panAndZoomGesture)
-            .onTapGesture(count: 2) { location in
-                withAnimation(.easeInOut(duration: 0.3)) {
-                    model.zoom(by: 1, around: location)
-                }
+        // Gestures go on the container, so dragging works when it starts on a marker too.
+        return ZStack {
+            TileCanvas(viewport: viewport, tiles: drawableTiles, scheme: scheme)
+            if model.showsMarkers {
+                MarkerLayer(viewport: viewport, model: model, levelID: levelID, size: model.viewSize)
             }
-            .scrollWheelNavigation(model: model)
+        }
+        .contentShape(Rectangle())
+        .gesture(panAndZoomGesture)
+        .onTapGesture(count: 2) { location in
+            withAnimation(.easeInOut(duration: 0.3)) {
+                model.zoom(by: 1, around: location)
+            }
+        }
+        .onTapGesture {
+            model.selectedLocationID = nil
+        }
+        .scrollWheelNavigation(model: model)
         .task(id: neededTiles) {
             tiles.request(neededTiles)
         }
@@ -132,21 +141,9 @@ private struct TileCanvas: View, Animatable {
     let tiles: [(tile: TileCoordinate, image: TileImage)]
     let scheme: TileScheme
 
-    // Interpolate the scale and center × scale linearly, rather than zoom and center: then a
-    // map point that has the same screen position before and after (like the location of a
-    // double tap) keeps it throughout the animation.
-    nonisolated var animatableData: AnimatablePair<Double, AnimatablePair<Double, Double>> {
-        get {
-            let scale = viewport.pointsPerMeter
-            return AnimatablePair(scale, AnimatablePair(viewport.center.x * scale, viewport.center.y * scale))
-        }
-        set {
-            let scale = newValue.first
-            viewport = MapViewport(
-                center: MapPoint(x: newValue.second.first / scale, y: newValue.second.second / scale),
-                zoom: log2(scale)
-            )
-        }
+    nonisolated var animatableData: MapViewport.AnimatableData {
+        get { viewport.animatableData }
+        set { viewport.animatableData = newValue }
     }
 
     var body: some View {

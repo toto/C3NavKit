@@ -16,9 +16,13 @@ public final class C3NavMapModel {
         case failed(any Error)
     }
 
+    /// Decides which locations get a marker and how. Return `nil` to leave one out.
+    public typealias MarkerProvider = @MainActor (Location, LocationCatalog) -> MapMarker?
+
     public let client: C3NavClient
     public let tileTemplate: TileURLTemplate
     public let tileScheme: TileScheme
+    public let markerLayoutEngine: MarkerLayoutEngine
 
     public private(set) var phase: Phase = .idle
     public var selectedLevelID: Int?
@@ -40,10 +44,47 @@ public final class C3NavMapModel {
     /// Cleared as soon as anyone moves the map.
     @ObservationIgnored private var followsInitialBounds = true
 
-    public init(client: C3NavClient, tileTemplate: TileURLTemplate = .png, tileScheme: TileScheme = .c3nav) {
+    // MARK: Markers
+
+    /// All locations. Loaded after the map itself; see ``loadLocations()``.
+    public private(set) var locations: LocationCatalog?
+    /// Why locations couldn't be loaded. The map works without them, just without markers.
+    public private(set) var locationsError: (any Error)?
+    /// The location whose marker is highlighted and always shown. Tapping a marker
+    /// selects it; tapping the map elsewhere clears the selection.
+    public var selectedLocationID: Int?
+    public var showsMarkers = true
+    /// Outlines the space each marker reserves, for debugging the layout.
+    public var showsMarkerFrames = false
+
+    private var markersByLevel: [Int: [MapMarker]] = [:]
+    @ObservationIgnored private let makeMarker: MarkerProvider
+    @ObservationIgnored private var placementCache: [PlacementKey: [MarkerPlacement]] = [:]
+    @ObservationIgnored private var footprintCache: [FootprintKey: MarkerFootprint] = [:]
+
+    private struct PlacementKey: Hashable {
+        let levelID: Int
+        let zoomStep: Int
+        let selectedID: Int?
+    }
+
+    private struct FootprintKey: Hashable {
+        let markerID: Int
+        let isSelected: Bool
+    }
+
+    public init(
+        client: C3NavClient,
+        tileTemplate: TileURLTemplate = .png,
+        tileScheme: TileScheme = .c3nav,
+        markerLayoutEngine: MarkerLayoutEngine = MarkerLayoutEngine(),
+        makeMarker: @escaping MarkerProvider = MapMarker.init(location:catalog:)
+    ) {
         self.client = client
         self.tileTemplate = tileTemplate
         self.tileScheme = tileScheme
+        self.markerLayoutEngine = markerLayoutEngine
+        self.makeMarker = makeMarker
     }
 
     /// Convenience for guest access to an instance, e.g. `https://39c3.c3nav.de`.
@@ -61,7 +102,8 @@ public final class C3NavMapModel {
 
     // MARK: - Loading
 
-    /// Fetches the map manifest. Does nothing if it's already loaded or loading.
+    /// Fetches the map manifest, then the locations for markers. Does nothing if the map
+    /// is already loaded or loading.
     public func load() async {
         switch phase {
         case .loading, .loaded: return
@@ -73,7 +115,27 @@ public final class C3NavMapModel {
             apply(try await client.manifest())
         } catch {
             phase = .failed(error)
+            return
         }
+        await loadLocations()
+    }
+
+    /// Fetches (or refreshes) the locations shown as markers.
+    public func loadLocations() async {
+        do {
+            apply(try await client.locations())
+            locationsError = nil
+        } catch {
+            locationsError = error
+        }
+    }
+
+    /// Starts showing markers for the catalog's locations.
+    func apply(_ catalog: LocationCatalog) {
+        locations = catalog
+        markersByLevel = Dictionary(grouping: catalog.locations.compactMap { makeMarker($0, catalog) }, by: \.levelID)
+        placementCache = [:]
+        footprintCache = [:]
     }
 
     /// Starts showing a loaded manifest.
@@ -86,6 +148,55 @@ public final class C3NavMapModel {
         if followsInitialBounds {
             fitInitialBounds()
         }
+    }
+
+    // MARK: - Markers
+
+    public var selectedLocation: Location? {
+        selectedLocationID.flatMap { locations?.location(id: $0) }
+    }
+
+    public func markers(onLevel levelID: Int) -> [MapMarker] {
+        markersByLevel[levelID] ?? []
+    }
+
+    /// The markers shown on a level at a zoom, and where their parts go.
+    ///
+    /// Layouts are computed per 0.1 zoom step, rounding down, and cached. A layout has no
+    /// overlaps at any zoom above the one it was computed for (see ``MarkerLayoutEngine``),
+    /// so rounding down never lets markers overlap.
+    public func markerPlacements(onLevel levelID: Int, atZoom zoom: Double) -> [MarkerPlacement] {
+        // Read the observed inputs before the cache lookup, so every caller observes them
+        // and updates when markers or the selection change.
+        let markers = markers(onLevel: levelID)
+        let selectedID = selectedLocationID
+        let key = PlacementKey(levelID: levelID, zoomStep: Int((zoom * 10).rounded(.down)), selectedID: selectedID)
+        if let cached = placementCache[key] {
+            return cached
+        }
+
+        let footprints = Dictionary(
+            markers.map { ($0.id, footprint(for: $0, isSelected: $0.id == selectedID)) },
+            uniquingKeysWith: { first, _ in first }
+        )
+        let placements = markerLayoutEngine.layout(markers, zoom: Double(key.zoomStep) / 10, selectedID: selectedID) {
+            footprints[$0.id]!
+        }
+        if placementCache.count >= 64 {
+            placementCache.removeAll()
+        }
+        placementCache[key] = placements
+        return placements
+    }
+
+    private func footprint(for marker: MapMarker, isSelected: Bool) -> MarkerFootprint {
+        let key = FootprintKey(markerID: marker.id, isSelected: isSelected)
+        if let cached = footprintCache[key] {
+            return cached
+        }
+        let footprint = MarkerMetrics.footprint(for: marker, isSelected: isSelected)
+        footprintCache[key] = footprint
+        return footprint
     }
 
     // MARK: - Camera
