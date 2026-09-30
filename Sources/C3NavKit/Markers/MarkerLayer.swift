@@ -1,4 +1,4 @@
-import C3NavKit
+import C3NavCore
 import SwiftUI
 
 /// Shows the markers of a level on top of the tiles.

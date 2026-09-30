@@ -1,4 +1,4 @@
-import C3NavKit
+import C3NavCore
 import SwiftUI
 
 extension MapViewport {

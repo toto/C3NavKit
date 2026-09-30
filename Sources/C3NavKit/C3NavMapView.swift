@@ -1,4 +1,4 @@
-import C3NavKit
+import C3NavCore
 import SwiftUI
 
 /// An interactive c3nav indoor map.

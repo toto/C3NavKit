@@ -1,4 +1,4 @@
-import C3NavKit
+import C3NavCore
 import SwiftUI
 
 /// How markers look: their color and icon.

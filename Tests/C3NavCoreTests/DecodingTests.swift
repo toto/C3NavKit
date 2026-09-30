@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-@testable import C3NavKit
+@testable import C3NavCore
 
 /// Decodes responses captured from https://39c3.c3nav.de (trimmed).
 struct DecodingTests {

@@ -1,5 +1,4 @@
 import C3NavKit
-import C3NavMap
 import SwiftUI
 
 struct ContentView: View {

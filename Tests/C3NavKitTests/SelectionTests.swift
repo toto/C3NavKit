@@ -2,8 +2,8 @@ import CoreGraphics
 import Foundation
 import SwiftUI
 import Testing
+@testable import C3NavCore
 @testable import C3NavKit
-@testable import C3NavMap
 
 @MainActor
 struct SelectionTests {
