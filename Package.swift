@@ -3,6 +3,7 @@ import PackageDescription
 
 let package = Package(
     name: "C3NavKit",
+    defaultLocalization: "en",
     platforms: [
         .iOS(.v26),
         .macOS(.v26),
@@ -16,8 +17,8 @@ let package = Package(
         .library(name: "C3NavCore", targets: ["C3NavCore"]),
     ],
     targets: [
-        .target(name: "C3NavCore"),
-        .target(name: "C3NavKit", dependencies: ["C3NavCore"]),
+        .target(name: "C3NavCore", resources: [.process("Resources")]),
+        .target(name: "C3NavKit", dependencies: ["C3NavCore"], resources: [.process("Resources")]),
         // A fake c3nav server for tests. Not part of any product.
         .target(name: "C3NavTestSupport", dependencies: ["C3NavCore"], path: "Tests/C3NavTestSupport"),
         .testTarget(name: "C3NavCoreTests", dependencies: ["C3NavCore", "C3NavTestSupport"]),

@@ -32,4 +32,22 @@ public struct MapManifest: Hashable, Sendable {
     public var initialBounds: MapRect {
         settings.initialBounds ?? bounds
     }
+
+    /// Where the venue is: the area covered by locations (see
+    /// ``LocationCatalog/contentBounds``) and the initial view, with a 10 % margin.
+    public func venueBounds(contentBounds: MapRect?) -> MapRect {
+        let venue = contentBounds.map { $0.union(initialBounds) } ?? initialBounds
+        let margin = max(venue.width, venue.height) * 0.1
+        return venue.insetBy(dx: -margin, dy: -margin)
+    }
+
+    /// The tiles covering the venue on every selectable level, coarsest first: what an
+    /// offline download fetches.
+    public func offlineTiles(contentBounds: MapRect?, zoomRange: ClosedRange<Int>, scheme: TileScheme = .c3nav) -> [TileCoordinate] {
+        let area = venueBounds(contentBounds: contentBounds)
+        let zooms = max(zoomRange.lowerBound, scheme.zoomRange.lowerBound)...min(zoomRange.upperBound, scheme.zoomRange.upperBound)
+        return zooms.flatMap { zoom in
+            selectableLevels.flatMap { level in scheme.tiles(covering: area, zoom: zoom, level: level.id) }
+        }
+    }
 }

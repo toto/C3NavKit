@@ -15,6 +15,149 @@ struct MapScreen: View {
 }
 ```
 
+## Integrating into your app
+
+### 1. Add the package
+In Xcode: *File ▸ Add Package Dependencies…*, enter this repository's URL, and add the
+**C3NavKit** product to your app target. In a `Package.swift`:
+
+```swift
+.package(url: "https://github.com/toto/C3NavKit", branch: "main"),
+// …
+.target(name: "MyApp", dependencies: [.product(name: "C3NavKit", package: "C3NavKit")]),
+```
+
+`import C3NavKit` gives you everything. Use the **C3NavCore** product instead where you
+don't need UI (models, API client, store, search, marker layout).
+
+Requires iOS, macOS or visionOS 26.
+
+### 2. Show a map
+```swift
+@State private var model = C3NavMapModel(instance: URL(string: "https://39c3.c3nav.de")!)
+
+var body: some View {
+    C3NavMapView(model: model)
+}
+```
+
+Keep the model alive (`@State`, or your own observable state) for as long as the map is
+shown; it holds the camera, selection, loaded data and downloads.
+
+### 3. Configure your target
+
+| What | When | How |
+| --- | --- | --- |
+| Outgoing network connections | macOS, sandboxed apps | *Signing & Capabilities ▸ App Sandbox ▸ Outgoing Connections (Client)*, or `com.apple.security.network.client` |
+| `CFBundleLocalizations` containing `de` | To show the library's UI in German | Add German to your project's localizations, or list `en` and `de` in your Info.plist |
+| `BGTaskSchedulerPermittedIdentifiers`: `<your bundle ID>.offline.*` | Offline downloads continuing in the background (iOS) | Info.plist; any prefix starting with your bundle ID works, it must end in `.*` |
+| `UIBackgroundModes`: `processing` | Same | Info.plist, or *Signing & Capabilities ▸ Background Modes ▸ Background processing* |
+
+Nothing else is needed: c3nav is reached over HTTPS, and no location or other permissions
+are requested.
+
+A complete Info.plist for background downloads in German and English:
+
+```xml
+<key>CFBundleLocalizations</key>
+<array>
+    <string>en</string>
+    <string>de</string>
+</array>
+<key>BGTaskSchedulerPermittedIdentifiers</key>
+<array>
+    <string>com.example.MyApp.offline.*</string>
+</array>
+<key>UIBackgroundModes</key>
+<array>
+    <string>processing</string>
+</array>
+```
+
+### 4. Languages
+The library's UI (the offline map screen, the map's error view, the background download
+title and error messages) is translated to English and German. Apple platforms pick a
+library's language from the languages **your app** declares, so an app that only lists
+English shows the library in English everywhere. c3nav's own content (location names, levels)
+comes in the language of your app's requests, which follows the same app languages.
+
+### 5. Offline maps
+`model.offlineMap` downloads a whole venue; `C3NavOfflineMapView` is a ready-made screen
+for it (status, progress, size, download/update/cancel/delete), localized in English
+and German:
+
+```swift
+.sheet(isPresented: $showsOfflineMap) {
+    NavigationStack {
+        C3NavOfflineMapView(offlineMap: model.offlineMap, venueName: "39C3")
+            .toolbar {
+                Button("Done") { showsOfflineMap = false }
+            }
+    }
+}
+```
+
+Or build your own UI on `OfflineMap`'s observable `state`, `fractionCompleted`, `info`,
+`storedSize` and `isUpdateAvailable`.
+
+### 6. Background downloads and the Live Activity (iOS)
+With the Info.plist entries from step 3, register once, before starting downloads:
+
+```swift
+@main
+struct MyApp: App {
+    init() {
+        C3NavBackgroundDownloads.register(identifierPrefix: "com.example.MyApp.offline")
+    }
+    // …
+}
+```
+
+Downloads then run as iOS 26 continued processing tasks: when people leave your app
+mid-download, it keeps going, and the **system** shows its progress as a Live Activity
+(on the Lock Screen and in the Dynamic Island), titled "Downloading Map" with your
+instance's host as subtitle. You don't need ActivityKit, a widget extension or
+`NSSupportsLiveActivities` for this: the Live Activity belongs to the system.
+
+People can stop the download from the Live Activity, and iOS may stop it when resources
+run low; either way, what's downloaded is kept, and the next download resumes from there.
+Without registering, downloads work the same but pause while your app is in the
+background. On macOS, apps keep running in the background anyway; on visionOS, downloads
+run while the app is open.
+
+The Simulator doesn't run background tasks, so try this on a device. If submitting the
+task fails, the reason is logged (subsystem `C3NavKit`, category `BackgroundDownloads`).
+
+### 7. App extensions
+Widgets, App Intents or other extensions can use **C3NavCore** (e.g. `C3NavClient`,
+`C3NavCache`, `LocationCatalog.search`) or show a `C3NavMapView`. Each process has its
+own store by default, in its own container. To share stored and downloaded data between
+your app and its extensions, put the store in an App Group container:
+
+```swift
+let group = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: "group.com.example.MyApp")!
+let model = C3NavMapModel(
+    client: C3NavClient(baseURL: instance),
+    storage: .file(group.appending(path: "C3NavKit/39c3.sqlite"))
+)
+```
+
+Start offline downloads from the app, not from extensions: only the app can run them
+as background tasks.
+
+### 8. Storage
+By default, data goes to Application Support (`C3NavKit/<host>.sqlite`, excluded from
+iCloud backup). A browsed map takes a few MB, a downloaded venue 15–25 MB. Use
+`model.offlineMap.storedSize` to show it, `model.offlineMap.delete()` to remove tiles,
+`C3NavStore.deletePersistentData(for:)` to remove everything for an instance, or
+`storage: .inMemory` / `.disabled` to not store anything.
+
+### 9. Be nice to c3nav
+c3nav runs on volunteer infrastructure and renders tiles on demand. The library sends a
+`C3NavKit` user agent, re-checks stored data with cheap conditional requests, and
+downloads with 4 requests at a time and backoff. Please still talk to the c3nav team
+before shipping offline downloads to many people, ideally well before the event.
+
 ## Markers
 
 The map shows c3nav's labelled locations (POIs, assemblies, hall names, …) as round
@@ -61,8 +204,15 @@ last refresh failed. Pass `storage: .inMemory` or `.disabled` to opt out, and us
 Tiles are stored too, with the map version they were fetched at (`updates/fetch`'s
 `last_map_update`, which changes when the c3nav editors publish map changes). Tiles from
 the current version are used without a request; older ones are shown right away and
-re-checked in the background, again with conditional requests. Downloading a whole venue
-for offline use is coming next.
+re-checked in the background, again with conditional requests.
+
+### Offline download
+
+`model.offlineMap` downloads the whole venue (every selectable level at zoom −2…5, plus
+all locations) for offline use: about 15,600 tiles and 15–25 MB for 39C3. Downloading
+again resumes an interrupted download or updates the map, skipping tiles that are still
+current. See *Integrating into your app* for the ready-made screen and background
+downloads.
 
 ## Search and selection
 
@@ -132,7 +282,7 @@ model.select(location, insets: EdgeInsets(top: 0, leading: 0, bottom: sheetHeigh
 - [x] Momentum after drags, rubber-banding at the venue's edges, interruptible animations
 - [x] Stored map data and locations: instant start, offline start
 - [x] Disk cache for tiles, re-checked when the map version changes
-- [ ] Offline download
+- [x] Offline download, continuing in the background on iOS
 - [x] Location search across levels, select to fly there
 - [ ] Location details (`map/locations/{id}/display/`), group search (e.g. all WCs)
 - [ ] Routing (`routing/route/`)

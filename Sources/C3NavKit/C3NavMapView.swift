@@ -30,12 +30,18 @@ public struct C3NavMapView: View {
                 ProgressView()
             case .failed(let error):
                 ContentUnavailableView {
-                    Label("Map Unavailable", systemImage: "map")
+                    Label {
+                        Text("Map Unavailable", bundle: .module)
+                    } icon: {
+                        Image(systemName: "map")
+                    }
                 } description: {
                     Text(error.localizedDescription)
                 } actions: {
-                    Button("Try Again") {
+                    Button {
                         Task { await model.load() }
+                    } label: {
+                        Text("Try Again", bundle: .module)
                     }
                 }
             case .loaded(let manifest):

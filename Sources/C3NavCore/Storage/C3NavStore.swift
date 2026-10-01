@@ -19,7 +19,7 @@ public actor C3NavStore {
 
         public var errorDescription: String? {
             switch self {
-            case .sqlite(let message): "The map store couldn't be accessed: \(message)"
+            case .sqlite(let message): String(localized: "The map store couldn't be accessed: \(message)", bundle: .module)
             }
         }
     }
@@ -141,6 +141,12 @@ public actor C3NavStore {
     /// The number of stored tiles.
     public func tileCount() -> Int {
         query("SELECT COUNT(*) FROM tiles", []) { $0.int(0) }.first ?? 0
+    }
+
+    /// Removes all stored tiles, keeping API responses so the map still opens.
+    public func removeAllTiles() throws {
+        try execute("DELETE FROM tiles", [])
+        try execute("VACUUM", [])
     }
 
     // MARK: - Values
