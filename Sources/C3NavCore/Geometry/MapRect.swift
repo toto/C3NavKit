@@ -30,6 +30,21 @@ public struct MapRect: Hashable, Sendable {
         minX < other.maxX && other.minX < maxX && minY < other.maxY && other.minY < maxY
     }
 
+    /// The smallest rectangle containing both.
+    public func union(_ other: MapRect) -> MapRect {
+        MapRect(
+            minX: Swift.min(minX, other.minX),
+            minY: Swift.min(minY, other.minY),
+            maxX: Swift.max(maxX, other.maxX),
+            maxY: Swift.max(maxY, other.maxY)
+        )
+    }
+
+    /// Shrinks the rectangle by `dx` and `dy` on each side, or grows it for negative values.
+    public func insetBy(dx: Double, dy: Double) -> MapRect {
+        MapRect(minX: minX + dx, minY: minY + dy, maxX: maxX - dx, maxY: maxY - dy)
+    }
+
     /// The overlapping area, or `nil` if the rectangles don't intersect.
     public func intersection(_ other: MapRect) -> MapRect? {
         guard intersects(other) else { return nil }

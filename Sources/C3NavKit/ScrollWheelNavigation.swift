@@ -37,6 +37,8 @@ private struct ScrollWheelNavigation: ViewModifier {
                 })
                 .gesture(PointerScrollGesture(scrollTypes: .continuous) { translation, _ in
                     model.pan(by: translation)
+                } onEnd: { velocity in
+                    model.fling(velocity: velocity)
                 })
         } else {
             content
@@ -91,11 +93,12 @@ private struct ScrollWheelReceiver: NSViewRepresentable {
 
 #if os(iOS)
 /// Reports scrolling from a mouse wheel (`.discrete`) or trackpad (`.continuous`) as
-/// translation deltas. Ignores touches.
+/// translation deltas, and the velocity when the fingers lift. Ignores touches.
 @available(iOS 18, *)
 private struct PointerScrollGesture: UIGestureRecognizerRepresentable {
     let scrollTypes: UIScrollTypeMask
     let onScroll: (CGSize, CGPoint) -> Void
+    var onEnd: ((CGSize) -> Void)? = nil
 
     func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
         let recognizer = UIPanGestureRecognizer()
@@ -105,6 +108,10 @@ private struct PointerScrollGesture: UIGestureRecognizerRepresentable {
     }
 
     func handleUIGestureRecognizerAction(_ recognizer: UIPanGestureRecognizer, context: Context) {
+        if recognizer.state == .ended {
+            let velocity = recognizer.velocity(in: recognizer.view)
+            onEnd?(CGSize(width: velocity.x, height: velocity.y))
+        }
         guard recognizer.state == .began || recognizer.state == .changed else { return }
         let translation = recognizer.translation(in: recognizer.view)
         recognizer.setTranslation(.zero, in: recognizer.view)

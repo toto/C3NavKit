@@ -33,11 +33,11 @@ struct ContentView: View {
                     }
                     ToolbarItemGroup {
                         Button("Zoom Out", systemImage: "minus.magnifyingglass") {
-                            withAnimation { model.zoom(by: -1) }
+                            model.zoom(by: -1, animated: true)
                         }
                         .disabled(model.viewport.zoom <= model.minimumZoom)
                         Button("Zoom In", systemImage: "plus.magnifyingglass") {
-                            withAnimation { model.zoom(by: 1) }
+                            model.zoom(by: 1, animated: true)
                         }
                         .disabled(model.viewport.zoom >= model.zoomRange.upperBound)
                     }

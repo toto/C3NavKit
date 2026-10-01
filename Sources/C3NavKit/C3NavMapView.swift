@@ -62,13 +62,40 @@ public struct C3NavMapView: View {
     // MARK: - Tiles and markers
 
     private func mapLayers(manifest: MapManifest, tiles: TileStore, levelID: Int) -> some View {
-        let viewport = model.viewport
+        // While the model animates the camera, redraw every frame at the viewport of the
+        // moment. Gestures go on the container, so dragging works when it starts on a
+        // marker too.
+        TimelineView(.animation(paused: !model.isAnimating)) { context in
+            mapContent(viewport: model.presentedViewport(at: context.date), manifest: manifest, tiles: tiles, levelID: levelID)
+        }
+        .contentShape(Rectangle())
+        .gesture(panAndZoomGesture)
+        // Any touch stops the map gliding, like in a scroll view.
+        .onTouchDown {
+            model.stopAnimation()
+        }
+        .onTapGesture(count: 2) { location in
+            model.zoom(by: 1, around: location, animated: true)
+        }
+        .onTapGesture {
+            model.selectedLocationID = nil
+        }
+        .scrollWheelNavigation(model: model)
+    }
+
+    private func mapContent(viewport: MapViewport, manifest: MapManifest, tiles: TileStore, levelID: Int) -> some View {
         let scheme = model.tileScheme
         // Request tiles at the display's pixel density, so they stay sharp on Retina screens.
-        let tileZoom = scheme.tileZoom(for: viewport.zoom + log2(displayScale))
-        let visibleRect = viewport.visibleRect(in: model.viewSize).intersection(manifest.bounds)
-        let neededTiles = visibleRect.map { scheme.tiles(covering: $0, zoom: tileZoom, level: levelID) } ?? []
-        let isLevelComplete = neededTiles.allSatisfy { tiles.images[$0] != nil }
+        func neededTiles(for viewport: MapViewport) -> [TileCoordinate] {
+            let tileZoom = scheme.tileZoom(for: viewport.zoom + log2(displayScale))
+            let visibleRect = viewport.visibleRect(in: model.viewSize).intersection(manifest.bounds)
+            return visibleRect.map { scheme.tiles(covering: $0, zoom: tileZoom, level: levelID) } ?? []
+        }
+        let visibleTiles = neededTiles(for: viewport)
+        let isLevelComplete = visibleTiles.allSatisfy { tiles.images[$0] != nil }
+        // While animating, also load the destination's tiles right away.
+        let destinationTiles = model.isAnimating ? neededTiles(for: model.viewport).filter { !visibleTiles.contains($0) } : []
+        let requestedTiles = visibleTiles + destinationTiles
 
         // After switching levels, keep showing the previous one underneath until the new
         // one has loaded. Tiles are opaque, so the new level's tiles simply cover it.
@@ -84,26 +111,14 @@ public struct C3NavMapView: View {
             .sorted { drawOrder($0.key) < drawOrder($1.key) }
             .map { (tile: $0.key, image: $0.value) }
 
-        // Gestures go on the container, so dragging works when it starts on a marker too.
         return ZStack {
             TileCanvas(viewport: viewport, tiles: drawableTiles, scheme: scheme)
             if model.showsMarkers {
                 MarkerLayer(viewport: viewport, model: model, levelID: levelID, size: model.viewSize)
             }
         }
-        .contentShape(Rectangle())
-        .gesture(panAndZoomGesture)
-        .onTapGesture(count: 2) { location in
-            withAnimation(.easeInOut(duration: 0.3)) {
-                model.zoom(by: 1, around: location)
-            }
-        }
-        .onTapGesture {
-            model.selectedLocationID = nil
-        }
-        .scrollWheelNavigation(model: model)
-        .task(id: neededTiles) {
-            tiles.request(neededTiles)
+        .task(id: requestedTiles) {
+            tiles.request(requestedTiles)
         }
         .onChange(of: isLevelComplete ? levelID : nil, initial: true) { _, completeLevelID in
             if let completeLevelID {
@@ -114,28 +129,38 @@ public struct C3NavMapView: View {
 
     // MARK: - Gestures
 
-    // TODO: Momentum after drags, two-finger tap to zoom out.
+    // TODO: Two-finger tap to zoom out, momentum after pinches.
     private var panAndZoomGesture: some Gesture {
         SimultaneousGesture(DragGesture(minimumDistance: 1), MagnifyGesture())
             .onChanged { value in
-                let start = gestureStart ?? model.viewport
-                gestureStart = start
+                let start: MapViewport
+                if let gestureStart {
+                    start = gestureStart
+                } else {
+                    model.stopAnimation()
+                    start = model.viewport
+                    gestureStart = start
+                }
 
                 if let magnify = value.second {
                     // Zoom around the pinch location. Clamp first, so it stays put at the limits.
                     let zoom = model.clampedZoom(start.zoom + log2(magnify.magnification))
                     model.setViewport(start.zoomed(to: zoom, keeping: magnify.startLocation, in: model.viewSize))
                 } else if let drag = value.first {
-                    model.setViewport(start.panned(by: drag.translation))
+                    model.drag(to: start.panned(by: drag.translation))
                 }
             }
-            .onEnded { _ in
+            .onEnded { value in
                 gestureStart = nil
+                // Glide on after plain drags only; after a pinch, the fingers' speed isn't a pan.
+                let velocity = value.second == nil ? value.first?.velocity ?? .zero : .zero
+                model.endDrag(velocity: velocity)
             }
     }
 }
 
-/// Draws tiles for a viewport, which animates smoothly when changed `withAnimation`.
+/// Draws tiles for a viewport. Also animates smoothly when an app changes the viewport
+/// `withAnimation`, though the model's own animations can be interrupted more cleanly.
 private struct TileCanvas: View, Animatable {
     var viewport: MapViewport
     let tiles: [(tile: TileCoordinate, image: TileImage)]

@@ -31,6 +31,11 @@ public final class C3NavMapModel {
     public private(set) var viewport = MapViewport(center: .zero, zoom: 0)
     /// Hard limits for the zoom. Zooming out is further limited by ``minimumZoom``.
     public var zoomRange: ClosedRange<Double> = -4...6
+    /// How flings slow down.
+    public var deceleration = Deceleration()
+
+    /// The camera move in progress. ``viewport`` already holds where it ends.
+    private(set) var viewportAnimation: ViewportAnimation?
     /// How small the venue may get when zooming out, relative to the view: at `0.5` it
     /// still spans at least half of the view's width or height.
     public var minimumContentScale: Double = 0.5
@@ -145,6 +150,10 @@ public final class C3NavMapModel {
         markersByLevel = Dictionary(grouping: catalog.locations.compactMap { makeMarker($0, catalog) }, by: \.levelID)
         placementCache = [:]
         footprintCache = [:]
+        // The venue is known now, which narrows where the map can be panned.
+        if viewportAnimation == nil {
+            viewport = constrained(viewport)
+        }
     }
 
     /// Starts showing a loaded manifest.
@@ -194,9 +203,8 @@ public final class C3NavMapModel {
         }
         pendingFocus = nil
         if animated {
-            withAnimation(.smooth(duration: 0.6)) {
-                setViewport(target)
-            }
+            followsInitialBounds = false
+            animate(to: constrained(target), curve: .easeInOut(duration: 0.6))
         } else {
             setViewport(target)
         }
@@ -306,35 +314,148 @@ public final class C3NavMapModel {
         return min(minimum, zoomRange.upperBound)
     }
 
+    /// Where the view's center may be at `zoom`, so that the venue (where locations are,
+    /// and the initial view, with a 10 % margin) covers the view, or stays fully in it
+    /// where it's smaller. Until locations are loaded, the center just stays on the map.
+    private func centerRange(atZoom zoom: Double) -> (x: ClosedRange<Double>, y: ClosedRange<Double>)? {
+        guard let manifest else { return nil }
+        guard let content = locations?.contentBounds else {
+            let bounds = manifest.bounds
+            return (bounds.minX...bounds.maxX, bounds.minY...bounds.maxY)
+        }
+        let venue = content.union(manifest.initialBounds)
+        let margin = max(venue.width, venue.height) * 0.1
+        let bounds = venue.insetBy(dx: -margin, dy: -margin)
+        let pointsPerMeter = pow(2, zoom)
+        return (
+            Self.centerRange(from: bounds.minX, to: bounds.maxX, halfExtent: viewSize.width / 2 / pointsPerMeter),
+            Self.centerRange(from: bounds.minY, to: bounds.maxY, halfExtent: viewSize.height / 2 / pointsPerMeter)
+        )
+    }
+
+    /// Along one axis: with the view's edges inside the venue's if the venue is larger, and
+    /// outside them if it's smaller.
+    private static func centerRange(from minimum: Double, to maximum: Double, halfExtent: Double) -> ClosedRange<Double> {
+        let lower = minimum + halfExtent
+        let upper = maximum - halfExtent
+        return lower <= upper ? lower...upper : upper...lower
+    }
+
+    /// The viewport on screen at `date`: ``viewport``, or somewhere on the way there while
+    /// the map is animating.
+    public func presentedViewport(at date: Date = .now) -> MapViewport {
+        viewportAnimation?.viewport(at: date) ?? viewport
+    }
+
+    /// Whether the map is moving on its own, e.g. gliding after a fling.
+    public var isAnimating: Bool {
+        viewportAnimation != nil
+    }
+
     /// Zooms in (positive `delta`) or out around the center of the view.
-    public func zoom(by delta: Double) {
+    public func zoom(by delta: Double, animated: Bool = false) {
+        if !animated {
+            stopAnimation()
+        }
         var viewport = viewport
         viewport.zoom += delta
-        setViewport(viewport)
+        setViewport(viewport, animated: animated)
     }
 
     /// Zooms in (positive `delta`) or out, keeping the map point under `anchor` (a point
     /// in the view) in place.
-    public func zoom(by delta: Double, around anchor: CGPoint) {
-        setViewport(viewport.zoomed(to: clampedZoom(viewport.zoom + delta), keeping: anchor, in: viewSize))
+    public func zoom(by delta: Double, around anchor: CGPoint, animated: Bool = false) {
+        if !animated {
+            stopAnimation()
+        }
+        setViewport(viewport.zoomed(to: clampedZoom(viewport.zoom + delta), keeping: anchor, in: viewSize), animated: animated)
     }
 
     /// Moves the map as if its content were dragged by `translation` points.
     public func pan(by translation: CGSize) {
+        stopAnimation()
         setViewport(viewport.panned(by: translation))
     }
 
+    /// Keeps the map moving after a drag released at `velocity` (points per second),
+    /// slowing down like a scroll view; see ``deceleration``.
+    public func fling(velocity: CGSize) {
+        let speed = hypot(velocity.width, velocity.height)
+        let distance = deceleration.distance(forSpeed: speed)
+        guard distance > 0 else { return }
+        let translation = CGSize(width: velocity.width / speed * distance, height: velocity.height / speed * distance)
+        followsInitialBounds = false
+        animate(to: constrained(viewport.panned(by: translation)), curve: .decelerate(deceleration, speed: speed))
+    }
+
     /// Moves and zooms the map so that `rect` is fully visible.
-    public func show(_ rect: MapRect, padding: Double = 20) {
+    public func show(_ rect: MapRect, padding: Double = 20, animated: Bool = false) {
         guard viewSize != .zero else { return }
-        setViewport(.fitting(rect, in: viewSize, padding: padding))
+        setViewport(.fitting(rect, in: viewSize, padding: padding), animated: animated)
     }
 
     /// Moves the map, keeping the zoom between ``minimumZoom`` and the upper end of
-    /// ``zoomRange``, and the center within the map.
-    public func setViewport(_ newValue: MapViewport) {
+    /// ``zoomRange``, and the view on the venue. Gestures stop animated moves wherever the
+    /// map is at that moment.
+    public func setViewport(_ newValue: MapViewport, animated: Bool = false) {
         followsInitialBounds = false
-        viewport = constrained(newValue)
+        let target = constrained(newValue)
+        if animated {
+            animate(to: target, curve: .easeInOut(duration: 0.4))
+        } else {
+            viewportAnimation = nil
+            viewport = target
+        }
+    }
+
+    /// Stops a running animation where the map currently is, e.g. when the user touches it.
+    public func stopAnimation() {
+        stopAnimation(at: .now)
+    }
+
+    func stopAnimation(at date: Date) {
+        guard let animation = viewportAnimation else { return }
+        viewport = animation.viewport(at: date)
+        viewportAnimation = nil
+    }
+
+    /// Animates from the viewport on screen to `target`, which ``viewport`` is set to right
+    /// away, so tiles and markers for the destination load during the move.
+    func animate(to target: MapViewport, curve: ViewportAnimation.Curve, start: Date = .now) {
+        let animation = ViewportAnimation(from: presentedViewport(at: start), to: target, start: start, curve: curve)
+        viewport = target
+        guard animation.duration > 0 else {
+            viewportAnimation = nil
+            return
+        }
+        viewportAnimation = animation
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(animation.duration))
+            if self?.viewportAnimation?.id == animation.id {
+                self?.viewportAnimation = nil
+            }
+        }
+    }
+
+    // MARK: Gestures
+
+    /// Moves the map while dragging. Past the pan bounds, it follows with increasing
+    /// resistance, like a scroll view.
+    func drag(to newValue: MapViewport) {
+        followsInitialBounds = false
+        viewportAnimation = nil
+        viewport = constrained(newValue, rubberBanding: true)
+    }
+
+    /// Ends a drag or pinch: springs back if pulled past the edge, and otherwise glides on
+    /// at `velocity`.
+    func endDrag(velocity: CGSize) {
+        let settled = constrained(viewport)
+        if settled != viewport {
+            animate(to: settled, curve: .easeOut(duration: 0.35))
+        } else {
+            fling(velocity: velocity)
+        }
     }
 
     /// Limits `zoom` to what the current view size allows.
@@ -357,16 +478,33 @@ public final class C3NavMapModel {
 
     private func fitInitialBounds() {
         guard viewSize != .zero, let manifest else { return }
+        viewportAnimation = nil
         viewport = constrained(.fitting(manifest.initialBounds, in: viewSize))
     }
 
-    private func constrained(_ viewport: MapViewport) -> MapViewport {
+    private func constrained(_ viewport: MapViewport, rubberBanding: Bool = false) -> MapViewport {
         var viewport = viewport
         viewport.zoom = clampedZoom(viewport.zoom)
-        if let bounds = manifest?.bounds {
-            viewport.center.x = min(max(viewport.center.x, bounds.minX), bounds.maxX)
-            viewport.center.y = min(max(viewport.center.y, bounds.minY), bounds.maxY)
+        guard let range = centerRange(atZoom: viewport.zoom) else { return viewport }
+        if rubberBanding {
+            let scale = viewport.pointsPerMeter
+            viewport.center.x = Self.rubberBanded(viewport.center.x, within: range.x, scale: scale, dimension: viewSize.width)
+            viewport.center.y = Self.rubberBanded(viewport.center.y, within: range.y, scale: scale, dimension: viewSize.height)
+        } else {
+            viewport.center.x = min(max(viewport.center.x, range.x.lowerBound), range.x.upperBound)
+            viewport.center.y = min(max(viewport.center.y, range.y.lowerBound), range.y.upperBound)
         }
         return viewport
+    }
+
+    /// Lets `value` past `range` by a rubber-banded amount; see ``RubberBand``.
+    private static func rubberBanded(_ value: Double, within range: ClosedRange<Double>, scale: Double, dimension: Double) -> Double {
+        if value > range.upperBound {
+            return range.upperBound + RubberBand.offset(for: (value - range.upperBound) * scale, dimension: dimension) / scale
+        }
+        if value < range.lowerBound {
+            return range.lowerBound - RubberBand.offset(for: (range.lowerBound - value) * scale, dimension: dimension) / scale
+        }
+        return value
     }
 }
