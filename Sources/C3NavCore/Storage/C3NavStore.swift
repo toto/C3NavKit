@@ -19,7 +19,7 @@ public actor C3NavStore {
 
         public var errorDescription: String? {
             switch self {
-            case .sqlite(let message): "The map store couldn't be accessed: \(message)"
+            case .sqlite(let message): String(localized: "The map store couldn't be accessed: \(message)", bundle: .module)
             }
         }
     }

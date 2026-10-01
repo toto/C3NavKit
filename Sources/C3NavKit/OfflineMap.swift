@@ -35,9 +35,9 @@ public final class OfflineMap {
 
         public var errorDescription: String? {
             switch self {
-            case .mapNotLoaded: "The map couldn't be loaded. Are you online?"
-            case .noStorage: "This map doesn't store data, so it can't be downloaded."
-            case .incomplete(let failed): "\(failed) tiles couldn't be downloaded. Try again to finish the download."
+            case .mapNotLoaded: String(localized: "The map couldn't be loaded. Are you online?", bundle: .module)
+            case .noStorage: String(localized: "This map doesn't store data, so it can't be downloaded.", bundle: .module)
+            case .incomplete(let failed): String(localized: "\(failed) tiles couldn't be downloaded. Try again to finish the download.", bundle: .module)
             }
         }
     }
@@ -102,7 +102,7 @@ public final class OfflineMap {
 
         let tiles = manifest.offlineTiles(contentBounds: model.locations?.contentBounds, zoomRange: zoomRange, scheme: model.tileScheme)
         let download = C3NavOfflineDownload(loader: loader, tiles: tiles, mapVersion: model.mapVersion)
-        let background = C3NavBackgroundDownloads.begin(title: "Downloading Map", subtitle: model.client.baseURL.host() ?? "") { [weak self] in
+        let background = C3NavBackgroundDownloads.begin(title: String(localized: "Downloading Map", bundle: .module), subtitle: model.client.baseURL.host() ?? "") { [weak self] in
             self?.cancel()
         }
         let task = Task {

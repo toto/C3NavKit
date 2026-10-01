@@ -159,11 +159,11 @@ public enum C3NavError: Error, Sendable, LocalizedError {
     public var errorDescription: String? {
         switch self {
         case .invalidResponse:
-            "The server sent an invalid response."
+            String(localized: "The server sent an invalid response.", bundle: .module)
         case .httpStatus(let status, _):
-            "The server responded with HTTP \(status)."
+            String(localized: "The server responded with HTTP \(status).", bundle: .module)
         case .decoding(let path, let underlying):
-            "Couldn't read the response from \(path): \(underlying.localizedDescription)"
+            String(localized: "Couldn't read the response from \(path): \(underlying.localizedDescription)", bundle: .module)
         }
     }
 }

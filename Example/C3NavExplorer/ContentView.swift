@@ -20,7 +20,17 @@ struct ContentView: View {
                 }
                 // Search in a sheet, so the keyboard never moves or covers the map.
                 .sheet(isPresented: $showsOfflineMap) {
-                    OfflineMapView(offlineMap: model.offlineMap, instanceName: instance.name)
+                    NavigationStack {
+                        C3NavOfflineMapView(offlineMap: model.offlineMap, venueName: instance.name)
+                            .toolbar {
+                                ToolbarItem(placement: .confirmationAction) {
+                                    Button("Done") { showsOfflineMap = false }
+                                }
+                            }
+                    }
+                    #if os(macOS)
+                    .frame(minWidth: 380, minHeight: 320)
+                    #endif
                 }
                 .sheet(isPresented: $showsSearch) {
                     LocationSearchSheet(model: model, instanceName: instance.name)

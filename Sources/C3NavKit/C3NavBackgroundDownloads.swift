@@ -7,6 +7,10 @@ import BackgroundTasks
 /// Keeps offline downloads (see ``OfflineMap``) running when the app goes to the
 /// background on iOS, with a system Live Activity showing their progress.
 ///
+/// Downloads run as iOS 26 continued processing tasks. The Live Activity belongs to the
+/// system: no ActivityKit, widget extension or `NSSupportsLiveActivities` needed. People
+/// can stop it there; what's downloaded is kept, and the next download resumes.
+///
 /// To use it:
 /// 1. Add `<prefix>.*` to `BGTaskSchedulerPermittedIdentifiers` in your Info.plist, where
 ///    the prefix starts with your bundle ID, e.g. `com.example.app.offline.*`, and
