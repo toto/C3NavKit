@@ -1,7 +1,7 @@
 # C3NavKit
 
 A SwiftUI component that renders [c3nav](https://github.com/c3nav/c3nav) indoor maps
-(e.g. [39c3.c3nav.de](https://39c3.c3nav.de)) on iOS, macOS and visionOS.
+(e.g. [39c3.c3nav.de](https://39c3.c3nav.de)) on iOS, macOS and visionOS 26 and later.
 
 ```swift
 import C3NavKit
@@ -48,6 +48,16 @@ map stops it. Animated moves (`zoom(by:animated:)`, `setViewport(_:animated:)`,
 `show(_:animated:)`, `select(_:)`) are run by the model rather than SwiftUI, so gestures
 can stop them wherever they are; `presentedViewport()` tells you what's on screen
 mid-animation, and `deceleration` tunes flings.
+
+## Storage and offline use
+
+Map data is stored on disk (`C3NavStore`, one SQLite file per instance in Application
+Support, excluded from backups). The map opens instantly from stored data, then refreshes
+each part with a conditional request, which is a cheap `304 Not Modified` when nothing
+changed. Offline, it keeps working from stored data; `model.refreshError` says why the
+last refresh failed. Pass `storage: .inMemory` or `.disabled` to opt out, and use
+`C3NavStore.deletePersistentData(for:)` to remove an instance's data. Tiles are cached
+and downloadable for offline use in upcoming steps.
 
 ## Search and selection
 
@@ -111,11 +121,12 @@ model.select(location, insets: EdgeInsets(top: 0, leading: 0, bottom: sheetHeigh
 
 - [x] Tiles, pan/pinch zoom, level picker
 - [x] Minimum zoom, keeping the venue framed on resize
-- [x] Mouse wheel zoom, trackpad scroll panning (macOS; iPadOS 18+)
+- [x] Mouse wheel zoom, trackpad scroll panning (macOS, iPadOS)
 - [x] Double-tap to zoom
 - [x] Location markers: zoom-dependent, strictly prioritized, no overlaps, tap to select
 - [x] Momentum after drags, rubber-banding at the venue's edges, interruptible animations
-- [ ] Disk cache for tiles and locations
+- [x] Stored map data and locations: instant start, offline start
+- [ ] Disk cache for tiles, offline download
 - [x] Location search across levels, select to fly there
 - [ ] Location details (`map/locations/{id}/display/`), group search (e.g. all WCs)
 - [ ] Routing (`routing/route/`)

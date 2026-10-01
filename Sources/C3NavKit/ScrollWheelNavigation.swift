@@ -30,19 +30,15 @@ private struct ScrollWheelNavigation: ViewModifier {
             }
         }
         #elseif os(iOS)
-        if #available(iOS 18, *) {
-            content
-                .gesture(PointerScrollGesture(scrollTypes: .discrete) { translation, location in
-                    model.zoom(by: translation.height * Self.zoomPerPoint, around: location)
-                })
-                .gesture(PointerScrollGesture(scrollTypes: .continuous) { translation, _ in
-                    model.pan(by: translation)
-                } onEnd: { velocity in
-                    model.fling(velocity: velocity)
-                })
-        } else {
-            content
-        }
+        content
+            .gesture(PointerScrollGesture(scrollTypes: .discrete) { translation, location in
+                model.zoom(by: translation.height * Self.zoomPerPoint, around: location)
+            })
+            .gesture(PointerScrollGesture(scrollTypes: .continuous) { translation, _ in
+                model.pan(by: translation)
+            } onEnd: { velocity in
+                model.fling(velocity: velocity)
+            })
         #else
         content
         #endif
@@ -94,7 +90,6 @@ private struct ScrollWheelReceiver: NSViewRepresentable {
 #if os(iOS)
 /// Reports scrolling from a mouse wheel (`.discrete`) or trackpad (`.continuous`) as
 /// translation deltas, and the velocity when the fingers lift. Ignores touches.
-@available(iOS 18, *)
 private struct PointerScrollGesture: UIGestureRecognizerRepresentable {
     let scrollTypes: UIScrollTypeMask
     let onScroll: (CGSize, CGPoint) -> Void

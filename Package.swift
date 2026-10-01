@@ -4,9 +4,9 @@ import PackageDescription
 let package = Package(
     name: "C3NavKit",
     platforms: [
-        .iOS(.v17),
-        .macOS(.v14),
-        .visionOS(.v1),
+        .iOS(.v26),
+        .macOS(.v26),
+        .visionOS(.v26),
     ],
     products: [
         // The SwiftUI indoor map component. Re-exports C3NavCore, so apps only need
@@ -18,7 +18,9 @@ let package = Package(
     targets: [
         .target(name: "C3NavCore"),
         .target(name: "C3NavKit", dependencies: ["C3NavCore"]),
-        .testTarget(name: "C3NavCoreTests", dependencies: ["C3NavCore"]),
-        .testTarget(name: "C3NavKitTests", dependencies: ["C3NavCore", "C3NavKit"]),
+        // A fake c3nav server for tests. Not part of any product.
+        .target(name: "C3NavTestSupport", dependencies: ["C3NavCore"], path: "Tests/C3NavTestSupport"),
+        .testTarget(name: "C3NavCoreTests", dependencies: ["C3NavCore", "C3NavTestSupport"]),
+        .testTarget(name: "C3NavKitTests", dependencies: ["C3NavCore", "C3NavKit", "C3NavTestSupport"]),
     ]
 )
