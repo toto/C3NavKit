@@ -1,8 +1,8 @@
 import Foundation
 import SQLite3
 
-/// Keeps map data on disk, so maps open instantly and work offline: API responses with
-/// their ETags, and small values like the map version.
+/// Keeps map data on disk, so maps open instantly and work offline: API responses and
+/// tiles with their ETags, and small values like the map version.
 ///
 /// Backed by one SQLite database per instance.
 public actor C3NavStore {
@@ -106,6 +106,43 @@ public actor C3NavStore {
         )
     }
 
+    // MARK: - Tiles
+
+    /// A stored tile image.
+    public struct Tile: Sendable {
+        public let data: Data
+        public let etag: String?
+        /// The map version the tile was fetched or last confirmed at; see
+        /// ``C3NavClient/mapVersion()``.
+        public let mapVersion: String?
+    }
+
+    public func tile(at url: URL) -> Tile? {
+        query("SELECT data, etag, map_version FROM tiles WHERE url = ?", [.text(url.absoluteString)]) { row in
+            Tile(data: row.data(0), etag: row.optionalText(1), mapVersion: row.optionalText(2))
+        }.first
+    }
+
+    public func storeTile(_ data: Data, etag: String?, mapVersion: String?, at url: URL, coordinate: TileCoordinate) throws {
+        try execute(
+            "INSERT OR REPLACE INTO tiles (url, level, z, data, etag, map_version, stored_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            [
+                .text(url.absoluteString), .int(coordinate.level), .int(coordinate.z), .blob(data),
+                etag.map(Value.text) ?? .null, mapVersion.map(Value.text) ?? .null, .double(Date.now.timeIntervalSince1970),
+            ]
+        )
+    }
+
+    /// Records that a stored tile is still current at `mapVersion`, e.g. after a 304.
+    public func confirmTile(at url: URL, mapVersion: String?) throws {
+        try execute("UPDATE tiles SET map_version = ? WHERE url = ?", [mapVersion.map(Value.text) ?? .null, .text(url.absoluteString)])
+    }
+
+    /// The number of stored tiles.
+    public func tileCount() -> Int {
+        query("SELECT COUNT(*) FROM tiles", []) { $0.int(0) }.first ?? 0
+    }
+
     // MARK: - Values
 
     /// A small stored value, e.g. the map version.
@@ -133,13 +170,14 @@ public actor C3NavStore {
     /// Removes all stored data, keeping the store usable.
     public func removeAll() throws {
         try execute("DELETE FROM responses", [])
+        try execute("DELETE FROM tiles", [])
         try execute("DELETE FROM metadata", [])
         try execute("VACUUM", [])
     }
 
     // MARK: - SQLite
 
-    private static let schemaVersion: Int32 = 1
+    private static let schemaVersion: Int32 = 2
 
     private static func migrate(_ database: OpaquePointer) throws {
         var statement: OpaquePointer?
@@ -152,6 +190,10 @@ public actor C3NavStore {
             PRAGMA journal_mode = WAL;
             CREATE TABLE IF NOT EXISTS responses (path TEXT PRIMARY KEY, data BLOB NOT NULL, etag TEXT, stored_at REAL NOT NULL);
             CREATE TABLE IF NOT EXISTS metadata (key TEXT PRIMARY KEY, value TEXT);
+            CREATE TABLE IF NOT EXISTS tiles (
+                url TEXT PRIMARY KEY, level INTEGER NOT NULL, z INTEGER NOT NULL, data BLOB NOT NULL,
+                etag TEXT, map_version TEXT, stored_at REAL NOT NULL
+            );
             PRAGMA user_version = \(schemaVersion);
             """
         var error: UnsafeMutablePointer<CChar>?

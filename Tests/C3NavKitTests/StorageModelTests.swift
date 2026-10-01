@@ -50,8 +50,10 @@ struct StorageModelTests {
         let requestCount = server.requests.count
 
         await model.load()
-        // Everything was conditional and came back unchanged.
-        #expect(server.requests.dropFirst(requestCount).allSatisfy { $0.value(forHTTPHeaderField: "If-None-Match") != nil })
+        // Everything but the (tiny) map version check was conditional.
+        let refreshes = server.requests.dropFirst(requestCount).filter { !$0.url!.path().hasSuffix(C3NavClient.Path.updates) }
+        #expect(!refreshes.isEmpty)
+        #expect(refreshes.allSatisfy { $0.value(forHTTPHeaderField: "If-None-Match") != nil })
 
         server.setResponse(#"{"bounds": [[0, 0], [500, 500]]}"#, etag: "\"bounds-2\"", for: C3NavClient.Path.bounds)
         await model.load()
@@ -62,5 +64,22 @@ struct StorageModelTests {
         let model = makeModel()
         _ = model.storage
         #expect(!FileManager.default.fileExists(atPath: storeURL.path(percentEncoded: false)))
+    }
+}
+
+@MainActor
+struct MapVersionTests {
+    let server = FakeC3NavServer()
+    let storeURL = FileManager.default.temporaryDirectory.appending(path: "c3navkit-tests/\(UUID().uuidString).sqlite")
+
+    @Test func loadingFetchesAndStoresTheMapVersion() async {
+        let model = C3NavMapModel(client: server.client, storage: .file(storeURL))
+        await model.load()
+        #expect(model.mapVersion == "map-1")
+
+        server.isOffline = true
+        let offline = C3NavMapModel(client: server.client, storage: .file(storeURL))
+        await offline.load()
+        #expect(offline.mapVersion == "map-1")
     }
 }
