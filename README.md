@@ -192,7 +192,7 @@ before shipping offline downloads to many people, ideally well before the event.
 The map shows c3nav's labelled locations (POIs, assemblies, hall names, …) as round
 pins with labels, like Apple Maps. Markers never overlap and are strictly prioritized: a
 marker is only hidden, or loses its label, because of markers ranked before it. Ranking,
-in order: the selected location, `MapMarker.rank`, markers still within their zoom range,
+in order: the selected location, `MapMarker.rank`,
 lower `min_zoom`, higher group priority, larger font size, lower ID. See
 `MarkerLayoutEngine` for the details and guarantees.
 

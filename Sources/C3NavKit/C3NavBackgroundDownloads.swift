@@ -1,6 +1,6 @@
 import Foundation
 import OSLog
-#if os(iOS)
+#if os(iOS) && !targetEnvironment(macCatalyst)
 import BackgroundTasks
 #endif
 
@@ -18,7 +18,8 @@ import BackgroundTasks
 /// 2. Call ``register(identifierPrefix:)`` with that prefix, e.g. in your `App`'s `init`.
 ///
 /// Without it, downloads still work, but pause while the app is in the background and
-/// resume when it's next started. On macOS and visionOS, this does nothing. The Simulator
+/// resume when it's next started. On macOS, Mac Catalyst (which has no continued processing
+/// tasks) and visionOS, this does nothing. The Simulator
 /// doesn't run background tasks; try it on a device.
 @MainActor
 public enum C3NavBackgroundDownloads {
@@ -39,7 +40,7 @@ public enum C3NavBackgroundDownloads {
         fileprivate let onExpiration: () -> Void
         fileprivate var progress: (finished: Int, total: Int) = (0, 0)
         fileprivate var isFinished = false
-        #if os(iOS)
+        #if os(iOS) && !targetEnvironment(macCatalyst)
         fileprivate var task: BGContinuedProcessingTask?
         #endif
 
@@ -50,7 +51,7 @@ public enum C3NavBackgroundDownloads {
 
         func update(finished: Int, total: Int) {
             progress = (finished, total)
-            #if os(iOS)
+            #if os(iOS) && !targetEnvironment(macCatalyst)
             task?.progress.totalUnitCount = Int64(total)
             task?.progress.completedUnitCount = Int64(finished)
             #endif
@@ -59,7 +60,7 @@ public enum C3NavBackgroundDownloads {
         func finish(success: Bool) {
             isFinished = true
             activities[identifier] = nil
-            #if os(iOS)
+            #if os(iOS) && !targetEnvironment(macCatalyst)
             task?.setTaskCompleted(success: success)
             task = nil
             #endif
@@ -69,7 +70,7 @@ public enum C3NavBackgroundDownloads {
     /// Asks the system to run a download as a background task. `nil` if not registered
     /// or not possible; the download then runs while the app is in the foreground.
     static func begin(title: String, subtitle: String, onExpiration: @escaping () -> Void) -> Activity? {
-        #if os(iOS)
+        #if os(iOS) && !targetEnvironment(macCatalyst)
         guard let identifierPrefix else { return nil }
         let identifier = "\(identifierPrefix).\(UUID().uuidString)"
         let activity = Activity(identifier: identifier, onExpiration: onExpiration)
@@ -105,7 +106,7 @@ public enum C3NavBackgroundDownloads {
         #endif
     }
 
-    #if os(iOS)
+    #if os(iOS) && !targetEnvironment(macCatalyst)
     private static func handle(_ task: BGContinuedProcessingTask) {
         guard let activity = activities[task.identifier], !activity.isFinished else {
             task.setTaskCompleted(success: true)

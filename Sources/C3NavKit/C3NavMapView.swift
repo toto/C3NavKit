@@ -49,14 +49,25 @@ public struct C3NavMapView: View {
             }
         }
         .clipped()
+        // The map continues beneath bars and the like; the model keeps the venue and
+        // selections out from under them.
+        .ignoresSafeArea(.container)
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { size in
+            model.updateViewSize(size)
+        }
+        // Controls stay inside the safe area.
         .overlay(alignment: .topTrailing) {
             if let manifest = model.manifest {
                 LevelPicker(levels: manifest.selectableLevels, selection: $model.selectedLevelID)
                     .padding()
+                    // The venue is framed next to the picker, not beneath it.
+                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
+                        model.updateControlInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: width))
+                    }
             }
         }
-        .onGeometryChange(for: CGSize.self) { $0.size } action: { size in
-            model.updateViewSize(size)
+        .onGeometryChange(for: EdgeInsets.self) { $0.safeAreaInsets } action: { insets in
+            model.updateSafeAreaInsets(insets)
         }
         .task {
             await model.load()

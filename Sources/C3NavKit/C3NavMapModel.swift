@@ -310,7 +310,7 @@ public final class C3NavMapModel {
         guard let point = location.point else { return }
         selectedLevelID = point.levelID
 
-        let focus = Focus(location: location, zoom: zoom, insets: insets ?? contentInsets)
+        let focus = Focus(location: location, zoom: zoom, insets: insets.map(covered(by:)) ?? coveredInsets)
         guard let target = viewport(for: focus) else {
             pendingFocus = focus
             return
@@ -463,7 +463,7 @@ public final class C3NavMapModel {
     public var minimumZoom: Double {
         var minimum = zoomRange.lowerBound
         if let manifest, viewSize.width > 0, viewSize.height > 0 {
-            let fittingZoom = MapViewport.fitting(manifest.initialBounds, in: viewSize, padding: 0).zoom
+            let fittingZoom = MapViewport.fitting(manifest.initialBounds, in: framingSize, padding: 0).zoom
             minimum = max(minimum, fittingZoom + log2(minimumContentScale))
         }
         return min(minimum, zoomRange.upperBound)
@@ -471,7 +471,7 @@ public final class C3NavMapModel {
 
     /// Where the view's center may be at `zoom`, so that the venue (where locations are,
     /// and the initial view, with a 10 % margin) covers the part of the view not covered
-    /// by ``contentInsets``, or stays fully in it where it's smaller. Until locations are
+    /// by ``contentInsets`` or the safe area, or stays fully in it where it's smaller. Until locations are
     /// loaded, the center just stays on the map.
     private func centerRange(atZoom zoom: Double) -> (x: ClosedRange<Double>, y: ClosedRange<Double>)? {
         guard let manifest else { return nil }
@@ -481,7 +481,7 @@ public final class C3NavMapModel {
         }
         let bounds = manifest.venueBounds(contentBounds: content)
         let pointsPerMeter = pow(2, zoom)
-        let insets = contentInsets
+        let insets = coveredInsets
         // The uncovered part of the view, in meters from its center (y pointing up).
         let left = (insets.leading - viewSize.width / 2) / pointsPerMeter
         let right = (viewSize.width / 2 - insets.trailing) / pointsPerMeter
@@ -505,6 +505,49 @@ public final class C3NavMapModel {
     /// centers locations in the rest, and panning keeps the venue in the rest.
     public private(set) var contentInsets = EdgeInsets()
 
+    /// The safe area of ``C3NavMapView``, e.g. what bars cover. The view draws the map
+    /// beneath it and reports it here, so the model treats it like ``contentInsets``.
+    public private(set) var safeAreaInsets = EdgeInsets()
+
+    /// Everything covering the map: along each edge, the larger of ``contentInsets`` and
+    /// ``safeAreaInsets`` (both are measured from the view's edges, so they overlap).
+    private var coveredInsets: EdgeInsets {
+        covered(by: contentInsets)
+    }
+
+    private func covered(by insets: EdgeInsets) -> EdgeInsets {
+        EdgeInsets(
+            top: max(insets.top, safeAreaInsets.top),
+            leading: max(insets.leading, safeAreaInsets.leading),
+            bottom: max(insets.bottom, safeAreaInsets.bottom),
+            trailing: max(insets.trailing, safeAreaInsets.trailing)
+        )
+    }
+
+    /// What ``C3NavMapView``'s own controls (the level picker) take up inside the safe area.
+    private(set) var controlInsets = EdgeInsets()
+
+    /// What the whole venue has to stay clear of when it's framed: the safe area and the
+    /// map's controls. Panning and selections only avoid ``coveredInsets``: the controls
+    /// are small, and the map may pass beneath them.
+    private var framingInsets: EdgeInsets {
+        EdgeInsets(
+            top: safeAreaInsets.top + controlInsets.top,
+            leading: safeAreaInsets.leading + controlInsets.leading,
+            bottom: safeAreaInsets.bottom + controlInsets.bottom,
+            trailing: safeAreaInsets.trailing + controlInsets.trailing
+        )
+    }
+
+    /// The part of the view the whole venue is framed in.
+    private var framingSize: CGSize {
+        let insets = framingInsets
+        return CGSize(
+            width: max(viewSize.width - insets.leading - insets.trailing, 1),
+            height: max(viewSize.height - insets.top - insets.bottom, 1)
+        )
+    }
+
     /// Tells the model which parts of the map your UI covers; see ``contentInsets``. If the
     /// selected location ends up covered, the map moves it into view.
     public func setContentInsets(_ insets: EdgeInsets, animated: Bool = true) {
@@ -526,11 +569,12 @@ public final class C3NavMapModel {
     /// ``contentInsets``), keeping the zoom. Does nothing if it's already in view.
     public func revealSelectedLocation(animated: Bool = true) {
         guard let location = selectedLocation, let point = location.point else { return }
+        let insets = coveredInsets
         let uncovered = CGRect(
-            x: contentInsets.leading,
-            y: contentInsets.top,
-            width: viewSize.width - contentInsets.leading - contentInsets.trailing,
-            height: viewSize.height - contentInsets.top - contentInsets.bottom
+            x: insets.leading,
+            y: insets.top,
+            width: viewSize.width - insets.leading - insets.trailing,
+            height: viewSize.height - insets.top - insets.bottom
         ).insetBy(dx: 30, dy: 30)
         let isVisible = point.levelID == selectedLevelID
             && uncovered.contains(viewport.screenPoint(for: point.point, in: viewSize))
@@ -673,10 +717,40 @@ public final class C3NavMapModel {
         focusPendingLocation()
     }
 
+    /// Called by ``C3NavMapView`` whenever its safe area changes.
+    func updateSafeAreaInsets(_ insets: EdgeInsets) {
+        guard insets != safeAreaInsets else { return }
+        safeAreaInsets = insets
+        if followsInitialBounds {
+            fitInitialBounds()
+        } else {
+            viewport = constrained(viewport)
+        }
+        focusPendingLocation()
+    }
+
+    /// Called by ``C3NavMapView`` whenever the room its controls take up changes.
+    func updateControlInsets(_ insets: EdgeInsets) {
+        guard insets != controlInsets else { return }
+        controlInsets = insets
+        if followsInitialBounds {
+            fitInitialBounds()
+        } else {
+            viewport = constrained(viewport)
+        }
+    }
+
     private func fitInitialBounds() {
         guard viewSize != .zero, let manifest else { return }
         viewportAnimation = nil
-        viewport = constrained(.fitting(manifest.initialBounds, in: viewSize))
+        // Fit the venue between the bars and next to the controls, and center it there
+        // rather than in the view.
+        let insets = framingInsets
+        var fitted = MapViewport.fitting(manifest.initialBounds, in: framingSize)
+        let scale = fitted.pointsPerMeter
+        fitted.center.x -= (insets.leading - insets.trailing) / 2 / scale
+        fitted.center.y += (insets.top - insets.bottom) / 2 / scale
+        viewport = constrained(fitted)
     }
 
     private func constrained(_ viewport: MapViewport, rubberBanding: Bool = false) -> MapViewport {
