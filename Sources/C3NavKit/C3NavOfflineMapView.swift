@@ -56,6 +56,7 @@ public struct C3NavOfflineMapView: View {
                                 Text("Delete Stored Tiles", bundle: .module)
                             } icon: {
                                 Image(systemName: "trash")
+                                    .foregroundStyle(.red)
                             }
                         }
                     }
