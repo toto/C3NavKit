@@ -1,6 +1,7 @@
 import AppKit
 import CoreGraphics
 import Foundation
+import SwiftUI
 import Testing
 @testable import C3NavCore
 @testable import C3NavKit
@@ -14,6 +15,25 @@ struct MarkerStyleTests {
     @Test func unknownIconsFallBackToPin() {
         let marker = MapMarker(id: 1, levelID: 1, point: .zero, title: "?", icon: "not_a_material_icon")
         #expect(MarkerStyle.standardSymbolName(for: marker) == "mappin")
+    }
+
+    @Test(arguments: ["#A0F998", "#FAF0C7", "#99CEFF", "#FFB0AF", "#D3ABE3", "#ffddba", "#FFFFFF"])
+    func labelTextIsReadableOnTheMap(groupHex: String) throws {
+        let pin = MarkerStyle.pinColor(fromGroupColor: try #require(SRGBColor(hex: groupHex)))
+        let resolved = Color.Resolved(red: Float(pin.red), green: Float(pin.green), blue: Float(pin.blue))
+        let text = MarkerStyle.readableTextColor(for: resolved)
+
+        func luminance(_ color: Color.Resolved) -> Float {
+            0.2126 * color.linearRed + 0.7152 * color.linearGreen + 0.0722 * color.linearBlue
+        }
+        let mapGrey = Color.Resolved(red: 220 / 255, green: 220 / 255, blue: 220 / 255)
+        let contrast = (luminance(mapGrey) + 0.05) / (luminance(text) + 0.05)
+        #expect(contrast >= 7, "contrast \(contrast) for \(groupHex)")
+    }
+
+    @Test func darkTextColorsStayAsTheyAre() {
+        let dark = Color.Resolved(red: 0.05, green: 0.1, blue: 0.2)
+        #expect(MarkerStyle.readableTextColor(for: dark) == dark)
     }
 
     @Test func pinColorKeepsHueButIsVivid() throws {

@@ -13,8 +13,6 @@ import SwiftUI
 public struct C3NavMapView: View {
     @Bindable private var model: C3NavMapModel
     @State private var gestureStart: MapViewport?
-    /// The last level whose visible tiles were all loaded.
-    @State private var lastCompleteLevelID: Int?
     @Environment(\.displayScale) private var displayScale
 
     public init(model: C3NavMapModel) {
@@ -98,23 +96,16 @@ public struct C3NavMapView: View {
             return visibleRect.map { scheme.tiles(covering: $0, zoom: tileZoom, level: levelID) } ?? []
         }
         let visibleTiles = neededTiles(for: viewport)
-        let isLevelComplete = visibleTiles.allSatisfy { tiles.images[$0] != nil }
         // While animating, also load the destination's tiles right away.
         let destinationTiles = model.isAnimating ? neededTiles(for: model.viewport).filter { !visibleTiles.contains($0) } : []
         let requestedTiles = visibleTiles + destinationTiles
 
-        // After switching levels, keep showing the previous one underneath until the new
-        // one has loaded. Tiles are opaque, so the new level's tiles simply cover it.
-        let fallbackLevelID = lastCompleteLevelID == levelID ? nil : lastCompleteLevelID
-
-        // Draw the fallback level first, then this level, each coarsest first so that tiles
-        // from other zooms fill the gaps.
-        func drawOrder(_ tile: TileCoordinate) -> (Int, Int) {
-            (tile.level == levelID ? 1 : 0, tile.z)
-        }
+        // Only this level's tiles, coarsest first so that tiles from other zooms fill the
+        // gaps. While a newly selected level loads, the plain background shows rather than
+        // the previous level, which would be misleading.
         let drawableTiles = tiles.images
-            .filter { tile, _ in tile.level == levelID || tile.level == fallbackLevelID }
-            .sorted { drawOrder($0.key) < drawOrder($1.key) }
+            .filter { tile, _ in tile.level == levelID }
+            .sorted { $0.key.z < $1.key.z }
             .map { (tile: $0.key, image: $0.value) }
 
         return ZStack {
@@ -125,11 +116,6 @@ public struct C3NavMapView: View {
         }
         .task(id: requestedTiles) {
             tiles.request(requestedTiles)
-        }
-        .onChange(of: isLevelComplete ? levelID : nil, initial: true) { _, completeLevelID in
-            if let completeLevelID {
-                lastCompleteLevelID = completeLevelID
-            }
         }
     }
 
