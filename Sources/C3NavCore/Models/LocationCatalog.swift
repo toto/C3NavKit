@@ -4,6 +4,9 @@ import Foundation
 public struct LocationCatalog: Sendable {
     public let locations: [Location]
     public let groups: [LocationGroup]
+    /// The area covered by all locations with a point, on all levels: where the venue
+    /// actually is. Usually much smaller than ``MapManifest/bounds``.
+    public let contentBounds: MapRect?
 
     private let locationsByID: [Int: Location]
     private let groupsByID: [Int: LocationGroup]
@@ -15,6 +18,14 @@ public struct LocationCatalog: Sendable {
         locationsByID = Dictionary(locations.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         groupsByID = Dictionary(groups.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         searchIndex = LocationSearchIndex(locations: locations)
+        contentBounds = locations.reduce(nil) { bounds, location -> MapRect? in
+            guard let point = location.point?.point else { return bounds }
+            var covered = MapRect(min: point, max: point)
+            if let locationBounds = location.bounds {
+                covered = covered.union(locationBounds)
+            }
+            return bounds.map { $0.union(covered) } ?? covered
+        }
     }
 
     public func location(id: Int) -> Location? {

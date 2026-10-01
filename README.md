@@ -40,6 +40,15 @@ C3NavMapView(model: model)
     .c3navMarkerStyle(MarkerStyle(color: { $0.groupPriority >= 200 ? .red : MarkerStyle.standardColor(for: $0) }))
 ```
 
+## Camera
+
+Panning feels like a scroll view: drags glide on and slow down, the map rubber-bands at
+the venue's edges (where locations are, plus a margin) and springs back, and touching the
+map stops it. Animated moves (`zoom(by:animated:)`, `setViewport(_:animated:)`,
+`show(_:animated:)`, `select(_:)`) are run by the model rather than SwiftUI, so gestures
+can stop them wherever they are; `presentedViewport()` tells you what's on screen
+mid-animation, and `deceleration` tunes flings.
+
 ## Search and selection
 
 `model.searchLocations(_:)` searches all levels and ranks results like the c3nav website:
@@ -105,7 +114,7 @@ model.select(location, insets: EdgeInsets(top: 0, leading: 0, bottom: sheetHeigh
 - [x] Mouse wheel zoom, trackpad scroll panning (macOS; iPadOS 18+)
 - [x] Double-tap to zoom
 - [x] Location markers: zoom-dependent, strictly prioritized, no overlaps, tap to select
-- [ ] Momentum after drags
+- [x] Momentum after drags, rubber-banding at the venue's edges, interruptible animations
 - [ ] Disk cache for tiles and locations
 - [x] Location search across levels, select to fly there
 - [ ] Location details (`map/locations/{id}/display/`), group search (e.g. all WCs)

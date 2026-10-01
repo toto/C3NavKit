@@ -58,6 +58,27 @@ public struct MapViewport: Hashable, Sendable {
         return viewport
     }
 
+    /// The viewport `fraction` of the way to `other`.
+    ///
+    /// Interpolates the scale and center × scale linearly, rather than zoom and center:
+    /// then a map point that has the same screen position at both ends (like a
+    /// double-tapped point) keeps it all the way.
+    public func interpolated(to other: MapViewport, fraction: Double) -> MapViewport {
+        func interpolate(_ from: Double, _ to: Double) -> Double {
+            from + (to - from) * fraction
+        }
+        let fromScale = pointsPerMeter
+        let toScale = other.pointsPerMeter
+        let scale = interpolate(fromScale, toScale)
+        return MapViewport(
+            center: MapPoint(
+                x: interpolate(center.x * fromScale, other.center.x * toScale) / scale,
+                y: interpolate(center.y * fromScale, other.center.y * toScale) / scale
+            ),
+            zoom: log2(scale)
+        )
+    }
+
     /// The map area covered by a view of the given size.
     public func visibleRect(in size: CGSize) -> MapRect {
         let halfWidth = size.width / 2 / pointsPerMeter
