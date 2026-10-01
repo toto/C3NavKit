@@ -39,6 +39,11 @@ public struct C3NavClient: Sendable {
         try await get(Path.locations)
     }
 
+    /// Everything c3nav says about a location, translated into the request's language.
+    public func locationDetails(id: Int) async throws -> LocationDetails {
+        try await get(Path.details(id))
+    }
+
     /// Fetches bounds, settings and levels in parallel.
     public func manifest() async throws -> MapManifest {
         async let bounds = self.bounds()
@@ -63,6 +68,10 @@ public struct C3NavClient: Sendable {
         public static let levels = "mapdata/levels/"
         public static let locations = "map/locations/full/"
         public static let updates = "updates/fetch/"
+
+        public static func details(_ locationID: Int) -> String {
+            "map/locations/\(locationID)/display/"
+        }
     }
 
     struct BoundsResponse: Decodable {

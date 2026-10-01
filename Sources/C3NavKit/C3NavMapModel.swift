@@ -43,8 +43,8 @@ public final class C3NavMapModel {
     /// Loaded tile images. Created once the manifest (and with it the tile server) is known.
     private(set) var tiles: TileStore?
 
-    /// Size of the view displaying this model; see ``updateViewSize(_:)``.
-    private(set) var viewSize: CGSize = .zero
+    /// Size of the view displaying the map, e.g. to tell whether a point is visible.
+    public private(set) var viewSize: CGSize = .zero
 
     /// While `true`, the map keeps the initial bounds framed when the view resizes.
     /// Cleared as soon as anyone moves the map.
@@ -304,13 +304,13 @@ public final class C3NavMapModel {
     ///   - zoom: The zoom to show the location at. By default, areas with bounds are
     ///     fitted into the view, and points are shown at zoom 3.5 or closer.
     ///   - insets: Parts of the view covered by your UI, e.g. a sheet. The location is
-    ///     centered in the rest.
-    public func select(_ location: Location, animated: Bool = true, zoom: Double? = nil, insets: EdgeInsets = EdgeInsets()) {
+    ///     centered in the rest. Defaults to ``contentInsets``.
+    public func select(_ location: Location, animated: Bool = true, zoom: Double? = nil, insets: EdgeInsets? = nil) {
         selectedLocationID = location.id
         guard let point = location.point else { return }
         selectedLevelID = point.levelID
 
-        let focus = Focus(location: location, zoom: zoom, insets: insets)
+        let focus = Focus(location: location, zoom: zoom, insets: insets ?? contentInsets)
         guard let target = viewport(for: focus) else {
             pendingFocus = focus
             return
@@ -353,6 +353,47 @@ public final class C3NavMapModel {
         guard let focus = pendingFocus, let target = viewport(for: focus) else { return }
         pendingFocus = nil
         setViewport(target)
+    }
+
+    // MARK: - Location details
+
+    /// The stored details for a location, to show right away; see ``details(for:)``.
+    public func storedDetails(for location: Location) async -> LocationDetails? {
+        await cache?.cachedDetails(id: location.id)
+    }
+
+    /// Everything c3nav says about a location, translated into the app's language. Stored
+    /// for offline use; when offline, returns the stored details if there are any.
+    public func details(for location: Location) async throws -> LocationDetails {
+        guard let cache else {
+            return try await client.locationDetails(id: location.id)
+        }
+        do {
+            if let fresh = try await cache.refreshedDetails(id: location.id) {
+                return fresh
+            }
+        } catch {
+            if let stored = await cache.cachedDetails(id: location.id) {
+                return stored
+            }
+            throw error
+        }
+        guard let stored = await cache.cachedDetails(id: location.id) else {
+            throw C3NavError.invalidResponse
+        }
+        return stored
+    }
+
+    /// How a location looks on the map: its pin's icon and colors. Also for locations
+    /// without a pin of their own, e.g. for lists, headers or search results.
+    public func marker(for location: Location) -> MapMarker? {
+        locations.flatMap { MapMarker(anyLocation: location, catalog: $0) }
+            ?? MapMarker(anyLocation: location, catalog: LocationCatalog(locations: [], groups: []))
+    }
+
+    /// The location's page on the c3nav website, for sharing.
+    public func shareURL(for location: Location) -> URL {
+        location.shareURL(instance: client.baseURL)
     }
 
     // MARK: - Markers
@@ -429,8 +470,9 @@ public final class C3NavMapModel {
     }
 
     /// Where the view's center may be at `zoom`, so that the venue (where locations are,
-    /// and the initial view, with a 10 % margin) covers the view, or stays fully in it
-    /// where it's smaller. Until locations are loaded, the center just stays on the map.
+    /// and the initial view, with a 10 % margin) covers the part of the view not covered
+    /// by ``contentInsets``, or stays fully in it where it's smaller. Until locations are
+    /// loaded, the center just stays on the map.
     private func centerRange(atZoom zoom: Double) -> (x: ClosedRange<Double>, y: ClosedRange<Double>)? {
         guard let manifest else { return nil }
         guard let content = locations?.contentBounds else {
@@ -439,18 +481,61 @@ public final class C3NavMapModel {
         }
         let bounds = manifest.venueBounds(contentBounds: content)
         let pointsPerMeter = pow(2, zoom)
+        let insets = contentInsets
+        // The uncovered part of the view, in meters from its center (y pointing up).
+        let left = (insets.leading - viewSize.width / 2) / pointsPerMeter
+        let right = (viewSize.width / 2 - insets.trailing) / pointsPerMeter
+        let bottom = (insets.bottom - viewSize.height / 2) / pointsPerMeter
+        let top = (viewSize.height / 2 - insets.top) / pointsPerMeter
         return (
-            Self.centerRange(from: bounds.minX, to: bounds.maxX, halfExtent: viewSize.width / 2 / pointsPerMeter),
-            Self.centerRange(from: bounds.minY, to: bounds.maxY, halfExtent: viewSize.height / 2 / pointsPerMeter)
+            Self.centerRange(from: bounds.minX, to: bounds.maxX, visibleFrom: left, to: right),
+            Self.centerRange(from: bounds.minY, to: bounds.maxY, visibleFrom: bottom, to: top)
         )
     }
 
-    /// Along one axis: with the view's edges inside the venue's if the venue is larger, and
-    /// outside them if it's smaller.
-    private static func centerRange(from minimum: Double, to maximum: Double, halfExtent: Double) -> ClosedRange<Double> {
-        let lower = minimum + halfExtent
-        let upper = maximum - halfExtent
-        return lower <= upper ? lower...upper : upper...lower
+    /// Along one axis, where the visible part spans `center + lower … center + upper`:
+    /// inside the venue if the venue is larger, around it if it's smaller.
+    private static func centerRange(from minimum: Double, to maximum: Double, visibleFrom lower: Double, to upper: Double) -> ClosedRange<Double> {
+        let first = minimum - lower
+        let second = maximum - upper
+        return first <= second ? first...second : second...first
+    }
+
+    /// Parts of the map covered by your UI, e.g. a bottom sheet or a sidebar. Selecting
+    /// centers locations in the rest, and panning keeps the venue in the rest.
+    public private(set) var contentInsets = EdgeInsets()
+
+    /// Tells the model which parts of the map your UI covers; see ``contentInsets``. If the
+    /// selected location ends up covered, the map moves it into view.
+    public func setContentInsets(_ insets: EdgeInsets, animated: Bool = true) {
+        guard insets != contentInsets else { return }
+        contentInsets = insets
+        guard viewportAnimation == nil else { return }
+        let constrained = constrained(viewport)
+        if constrained != viewport {
+            if animated {
+                animate(to: constrained, curve: .easeInOut(duration: 0.3))
+            } else {
+                viewport = constrained
+            }
+        }
+        revealSelectedLocation(animated: animated)
+    }
+
+    /// Moves the map so the selected location is visible and not covered by your UI (see
+    /// ``contentInsets``), keeping the zoom. Does nothing if it's already in view.
+    public func revealSelectedLocation(animated: Bool = true) {
+        guard let location = selectedLocation, let point = location.point else { return }
+        let uncovered = CGRect(
+            x: contentInsets.leading,
+            y: contentInsets.top,
+            width: viewSize.width - contentInsets.leading - contentInsets.trailing,
+            height: viewSize.height - contentInsets.top - contentInsets.bottom
+        ).insetBy(dx: 30, dy: 30)
+        let isVisible = point.levelID == selectedLevelID
+            && uncovered.contains(viewport.screenPoint(for: point.point, in: viewSize))
+        guard !isVisible else { return }
+        select(location, animated: animated, zoom: viewport.zoom)
     }
 
     /// The viewport on screen at `date`: ``viewport``, or somewhere on the way there while

@@ -109,6 +109,26 @@ public struct MarkerStyle: Sendable {
         "wheelchair_pickup": "figure.roll",
     ]
 
+    /// The highest relative luminance label text may have: dark enough for about 7:1
+    /// contrast (WCAG AAA for text) against c3nav's light map grey, even without the white
+    /// halo.
+    static let maximumTextLuminance: Float = 0.05
+
+    /// A pin color darkened, keeping its hue, until it reads well as label text on the map.
+    static func readableTextColor(for color: Color.Resolved) -> Color.Resolved {
+        let luminance = 0.2126 * color.linearRed + 0.7152 * color.linearGreen + 0.0722 * color.linearBlue
+        guard luminance > maximumTextLuminance else { return color }
+        // Scaling linear components scales luminance by the same factor.
+        let factor = maximumTextLuminance / luminance
+        return Color.Resolved(
+            colorSpace: .sRGBLinear,
+            red: color.linearRed * factor,
+            green: color.linearGreen * factor,
+            blue: color.linearBlue * factor,
+            opacity: color.opacity
+        )
+    }
+
     static let defaultPinColor = SRGBColor(hue: 0.6, saturation: 0.45, brightness: 0.7)
 
     /// Keeps the hue of c3nav's pastel group colors, but saturates and darkens them

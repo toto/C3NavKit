@@ -135,6 +135,9 @@ final class FakeURLProtocol: URLProtocol {
 
 /// Small but realistic API responses.
 public enum Fixtures {
+    /// The details of "Gate H2" (ID 631) on 39C3, geometry left out.
+    public static let poiDetails = #"{"id": 631, "level": 1, "space": null, "external_url": null, "display": [["Type", "Point of Interest"], ["ID", "631"], ["Slug", "gate-h2"], ["Space", {"id": 500, "slug": "outside-north", "title": "Outside North", "can_search": true}], ["Point Groups", [{"id": 786, "slug": "gate", "title": "Gate", "can_search": true}]], ["Grid Square", "B8"], ["Title (English)", "Gate H2: Delivery West/Hall H"], ["Title (German)", "Tor H2: Anlieferung West/Halle H"], ["Access Restriction", null], ["searchable", "Yes"], ["can describe", "Yes"], ["icon", "door_front"]], "geometry": null, "editor_url": null}"#
+
     /// A 4 × 4 px PNG in one shade of grey.
     public static func png(gray: UInt8) -> Data {
         let context = CGContext(data: nil, width: 4, height: 4, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue)!

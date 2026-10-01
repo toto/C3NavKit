@@ -63,6 +63,11 @@ struct MarkerView: View {
     let style: MarkerStyle
     let showsFrame: Bool
 
+    /// Bridge the icon's old size and the label's old spot while the layout changes, e.g.
+    /// on selection, then spring to the new ones.
+    @State private var iconScale: CGFloat = 1
+    @State private var labelOffset: CGSize = .zero
+
     var body: some View {
         let marker = placement.marker
         let frame = placement.frame
@@ -71,6 +76,7 @@ struct MarkerView: View {
         ZStack {
             if let iconFrame = placement.iconFrame {
                 MarkerIcon(symbolName: style.symbolName(marker), color: color, diameter: iconFrame.width)
+                    .scaleEffect(iconScale)
                     .position(x: iconFrame.midX - frame.minX, y: iconFrame.midY - frame.minY)
             }
             if let labelFrame = placement.labelFrame {
@@ -78,10 +84,11 @@ struct MarkerView: View {
                 MarkerLabel(
                     title: marker.title,
                     font: font.font,
-                    color: marker.style == .label ? Color(white: 0.35) : color,
+                    color: marker.style == .label ? Color(white: 0.15) : color,
                     alignment: alignment(for: placement.labelPosition)
                 )
                 .frame(width: labelFrame.width, height: labelFrame.height, alignment: frameAlignment(for: placement.labelPosition))
+                .offset(labelOffset)
                 .position(x: labelFrame.midX - frame.minX, y: labelFrame.midY - frame.minY)
             }
         }
@@ -92,9 +99,27 @@ struct MarkerView: View {
             }
         }
         .contentShape(Rectangle())
+        .onChange(of: placement) { old, new in
+            animateChange(from: old, to: new)
+        }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(marker.title)
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
+    }
+
+    /// Starts from how the marker looked before (the icon's size, and the label's spot if
+    /// it stayed on the same side) and springs to the new layout.
+    private func animateChange(from old: MarkerPlacement, to new: MarkerPlacement) {
+        if let oldIcon = old.iconFrame, let newIcon = new.iconFrame, oldIcon.width != newIcon.width {
+            iconScale = oldIcon.width / newIcon.width
+        }
+        if let oldLabel = old.labelFrame, let newLabel = new.labelFrame, old.labelPosition == new.labelPosition {
+            labelOffset = CGSize(width: oldLabel.midX - newLabel.midX, height: oldLabel.midY - newLabel.midY)
+        }
+        withAnimation(.spring(duration: 0.35, bounce: 0.35)) {
+            iconScale = 1
+            labelOffset = .zero
+        }
     }
 
     private func alignment(for position: LabelPosition?) -> TextAlignment {
@@ -117,7 +142,7 @@ struct MarkerView: View {
 }
 
 /// A colored circle with a white symbol, like Apple Maps' points of interest.
-private struct MarkerIcon: View {
+struct MarkerIcon: View {
     let symbolName: String
     let color: Color
     let diameter: CGFloat
@@ -144,12 +169,12 @@ private struct MarkerLabel: View {
     let font: Font
     let color: Color
     let alignment: TextAlignment
+    @Environment(\.self) private var environment
 
     var body: some View {
         Text(title)
             .font(font)
-            .foregroundStyle(color)
-            .brightness(-0.25)
+            .foregroundStyle(Color(MarkerStyle.readableTextColor(for: color.resolve(in: environment))))
             .multilineTextAlignment(alignment)
             .lineLimit(MarkerMetrics.maxLabelLines)
             .shadow(color: .white, radius: 1)
