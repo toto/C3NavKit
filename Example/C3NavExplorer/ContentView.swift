@@ -7,6 +7,7 @@ struct ContentView: View {
     @AppStorage(OfflineSimulation.defaultsKey) private var simulatesOffline = false
     @State private var showsDebugInfo = true
     @State private var showsSearch = false
+    @State private var showsOfflineMap = false
 
     var body: some View {
         NavigationStack {
@@ -18,6 +19,9 @@ struct ContentView: View {
                     }
                 }
                 // Search in a sheet, so the keyboard never moves or covers the map.
+                .sheet(isPresented: $showsOfflineMap) {
+                    OfflineMapView(offlineMap: model.offlineMap, instanceName: instance.name)
+                }
                 .sheet(isPresented: $showsSearch) {
                     LocationSearchSheet(model: model, instanceName: instance.name)
                 }
@@ -48,6 +52,9 @@ struct ContentView: View {
                                 ForEach(Instance.known) { instance in
                                     Text(instance.name).tag(instance)
                                 }
+                            }
+                            Button("Offline Map…", systemImage: "arrow.down.circle") {
+                                showsOfflineMap = true
                             }
                             Toggle("Markers", systemImage: "mappin.and.ellipse", isOn: $model.showsMarkers)
                             Toggle("Marker Frames", systemImage: "rectangle.dashed", isOn: $model.showsMarkerFrames)

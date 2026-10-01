@@ -61,8 +61,28 @@ last refresh failed. Pass `storage: .inMemory` or `.disabled` to opt out, and us
 Tiles are stored too, with the map version they were fetched at (`updates/fetch`'s
 `last_map_update`, which changes when the c3nav editors publish map changes). Tiles from
 the current version are used without a request; older ones are shown right away and
-re-checked in the background, again with conditional requests. Downloading a whole venue
-for offline use is coming next.
+re-checked in the background, again with conditional requests.
+
+### Offline download
+
+`model.offlineMap` downloads the whole venue (every selectable level at zoom −2…5, plus
+all locations) for offline use: about 15,600 tiles and 15–25 MB for 39C3. It reports
+`state` and progress, `info` about the last download, `storedSize`, and
+`isUpdateAvailable` when the map changed since. Downloading again resumes an interrupted
+download or updates the map, skipping tiles that are still current.
+
+```swift
+await model.offlineMap.download()
+```
+
+On iOS, downloads can continue in the background with a system Live Activity: add
+`<bundle id>.offline.*` (any prefix starting with your bundle ID) to
+`BGTaskSchedulerPermittedIdentifiers` and `processing` to `UIBackgroundModes` in your
+Info.plist, and call `C3NavBackgroundDownloads.register(identifierPrefix:)` at launch.
+
+c3nav runs on volunteer infrastructure and renders tiles on demand, so downloads use 4
+requests at a time, back off on errors and identify themselves as `C3NavKit`. Please talk
+to the c3nav team before shipping offline downloads to many attendees.
 
 ## Search and selection
 
@@ -132,7 +152,7 @@ model.select(location, insets: EdgeInsets(top: 0, leading: 0, bottom: sheetHeigh
 - [x] Momentum after drags, rubber-banding at the venue's edges, interruptible animations
 - [x] Stored map data and locations: instant start, offline start
 - [x] Disk cache for tiles, re-checked when the map version changes
-- [ ] Offline download
+- [x] Offline download, continuing in the background on iOS
 - [x] Location search across levels, select to fly there
 - [ ] Location details (`map/locations/{id}/display/`), group search (e.g. all WCs)
 - [ ] Routing (`routing/route/`)

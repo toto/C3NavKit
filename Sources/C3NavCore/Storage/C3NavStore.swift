@@ -143,6 +143,12 @@ public actor C3NavStore {
         query("SELECT COUNT(*) FROM tiles", []) { $0.int(0) }.first ?? 0
     }
 
+    /// Removes all stored tiles, keeping API responses so the map still opens.
+    public func removeAllTiles() throws {
+        try execute("DELETE FROM tiles", [])
+        try execute("VACUUM", [])
+    }
+
     // MARK: - Values
 
     /// A small stored value, e.g. the map version.

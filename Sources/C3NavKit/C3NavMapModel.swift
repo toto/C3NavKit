@@ -167,6 +167,7 @@ public final class C3NavMapModel {
             if mapVersion == nil, let stored = await store?.value(for: Self.mapVersionKey) {
                 setMapVersion(stored)
             }
+            await offlineMap.restore()
             if let cached = await cache?.cachedManifest() {
                 apply(cached)
                 if let locations = await cache?.cachedLocations() {
@@ -193,6 +194,18 @@ public final class C3NavMapModel {
         }
         await loadLocations()
     }
+
+    /// Downloads the venue for offline use.
+    public var offlineMap: OfflineMap {
+        if let existingOfflineMap {
+            return existingOfflineMap
+        }
+        let offlineMap = OfflineMap(model: self)
+        existingOfflineMap = offlineMap
+        return offlineMap
+    }
+
+    @ObservationIgnored private var existingOfflineMap: OfflineMap?
 
     /// The current map data version (see ``C3NavClient/mapVersion()``), or the last known
     /// one. Stored tiles from other versions are re-checked when shown.
@@ -424,9 +437,7 @@ public final class C3NavMapModel {
             let bounds = manifest.bounds
             return (bounds.minX...bounds.maxX, bounds.minY...bounds.maxY)
         }
-        let venue = content.union(manifest.initialBounds)
-        let margin = max(venue.width, venue.height) * 0.1
-        let bounds = venue.insetBy(dx: -margin, dy: -margin)
+        let bounds = manifest.venueBounds(contentBounds: content)
         let pointsPerMeter = pow(2, zoom)
         return (
             Self.centerRange(from: bounds.minX, to: bounds.maxX, halfExtent: viewSize.width / 2 / pointsPerMeter),
