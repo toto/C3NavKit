@@ -52,6 +52,17 @@ public struct C3NavCache: Sendable {
         try await refresh(C3NavClient.Path.locations, as: LocationCatalog.self)
     }
 
+    // MARK: - Location details
+
+    public func cachedDetails(id: Int) async -> LocationDetails? {
+        await cached(C3NavClient.Path.details(id), as: LocationDetails.self)
+    }
+
+    /// The details, if they changed since they were stored (or nothing was stored).
+    public func refreshedDetails(id: Int) async throws -> LocationDetails? {
+        try await refresh(C3NavClient.Path.details(id), as: LocationDetails.self)
+    }
+
     // MARK: - Plumbing
 
     /// The stored response for `path`, decoded. `nil` if missing or unreadable.

@@ -142,7 +142,7 @@ struct MarkerView: View {
 }
 
 /// A colored circle with a white symbol, like Apple Maps' points of interest.
-private struct MarkerIcon: View {
+struct MarkerIcon: View {
     let symbolName: String
     let color: Color
     let diameter: CGFloat

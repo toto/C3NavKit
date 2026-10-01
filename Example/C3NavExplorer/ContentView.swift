@@ -8,6 +8,8 @@ struct ContentView: View {
     @State private var showsDebugInfo = true
     @State private var showsSearch = false
     @State private var showsOfflineMap = false
+    /// A search result to select once the search sheet is gone.
+    @State private var pendingSelection: Location?
 
     var body: some View {
         NavigationStack {
@@ -32,8 +34,19 @@ struct ContentView: View {
                     .frame(minWidth: 380, minHeight: 320)
                     #endif
                 }
-                .sheet(isPresented: $showsSearch) {
-                    LocationSearchSheet(model: model, instanceName: instance.name)
+                .sheet(isPresented: $showsSearch, onDismiss: selectPendingSearchResult) {
+                    LocationSearchSheet(model: model, instanceName: instance.name) { location in
+                        pendingSelection = location
+                        showsSearch = false
+                    }
+                }
+                .locationDetails(isPresented: showsDetails, content: detailSheet)
+                .onChange(of: model.selectedLocationID) {
+                    if model.selectedLocationID == nil {
+                        model.setContentInsets(EdgeInsets())
+                    } else {
+                        model.revealSelectedLocation()
+                    }
                 }
                 .navigationTitle(instance.name)
                 #if os(iOS)
@@ -84,6 +97,48 @@ struct ContentView: View {
 }
 
 extension ContentView {
+    /// Shown while a location is selected and no other sheet is up; closing deselects.
+    private var showsDetails: Binding<Bool> {
+        Binding {
+            model.selectedLocation != nil && !showsSearch && !showsOfflineMap
+        } set: { isPresented in
+            if !isPresented {
+                model.selectedLocationID = nil
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func detailSheet() -> some View {
+        if let location = model.selectedLocation {
+            LocationDetailSheet(location: location, model: model) { linked in
+                if linked.kind == .level {
+                    // Levels have no point to show; switch to them instead.
+                    model.selectedLevelID = linked.id
+                } else {
+                    model.select(linked)
+                }
+            }
+            #if os(iOS)
+            .presentationDetents([.height(230), .medium, .large])
+            // Keep the map usable behind the small and medium sheet.
+            .presentationBackgroundInteraction(.enabled(upThrough: .medium))
+            // Tell the map what the sheet covers, so the selection stays visible above it.
+            .onGeometryChange(for: CGFloat.self) { proxy in
+                proxy.size.height + proxy.safeAreaInsets.bottom
+            } action: { height in
+                model.setContentInsets(EdgeInsets(top: 0, leading: 0, bottom: height, trailing: 0))
+            }
+            #endif
+        }
+    }
+
+    private func selectPendingSearchResult() {
+        guard let location = pendingSelection else { return }
+        pendingSelection = nil
+        model.select(location)
+    }
+
     /// Map data is stored on disk (the default), and requests can be failed on purpose.
     static func makeModel(for instance: Instance) -> C3NavMapModel {
         C3NavMapModel(client: C3NavClient(baseURL: instance.url, session: OfflineSimulation.session))
@@ -110,6 +165,7 @@ struct Instance: Identifiable, Hashable {
 private struct LocationSearchSheet: View {
     let model: C3NavMapModel
     let instanceName: String
+    let select: (Location) -> Void
     @State private var query = ""
     @Environment(\.dismiss) private var dismiss
 
@@ -118,10 +174,9 @@ private struct LocationSearchSheet: View {
             let results = model.searchLocations(query, limit: 50)
             List(results) { location in
                 Button {
-                    model.select(location)
-                    dismiss()
+                    select(location)
                 } label: {
-                    SearchResultRow(location: location)
+                    SearchResultRow(location: location, model: model)
                 }
                 .buttonStyle(.plain)
             }
@@ -148,20 +203,20 @@ private struct LocationSearchSheet: View {
     }
 }
 
-/// A search result with the same icon as its marker.
+/// A search result with the same icon as its pin on the map.
 private struct SearchResultRow: View {
     let location: Location
+    let model: C3NavMapModel
 
     var body: some View {
-        Label {
+        HStack(spacing: 12) {
+            C3NavLocationIcon(location: location, model: model, size: 30)
             VStack(alignment: .leading) {
                 Text(location.title)
                 Text(location.subtitle)
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
-        } icon: {
-            Image(systemName: MarkerStyle.standardSymbolName(forIcon: location.icon))
         }
     }
 }
@@ -196,4 +251,19 @@ private struct DebugOverlay: View {
 
 #Preview {
     ContentView()
+}
+
+private extension View {
+    /// An inspector on the Mac, a sheet elsewhere (a bottom sheet on iPhone and iPad).
+    @ViewBuilder
+    func locationDetails<Content: View>(isPresented: Binding<Bool>, @ViewBuilder content: @escaping () -> Content) -> some View {
+        #if os(macOS)
+        inspector(isPresented: isPresented) {
+            content()
+                .inspectorColumnWidth(min: 280, ideal: 340)
+        }
+        #else
+        sheet(isPresented: isPresented, content: content)
+        #endif
+    }
 }

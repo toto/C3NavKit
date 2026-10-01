@@ -100,7 +100,36 @@ and German:
 Or build your own UI on `OfflineMap`'s observable `state`, `fractionCompleted`, `info`,
 `storedSize` and `isUpdateAvailable`.
 
-### 6. Background downloads and the Live Activity (iOS)
+### 6. Location details
+Everything needed for a detail view of the selected location (`model.selectedLocation`):
+
+| | |
+| --- | --- |
+| `model.details(for:)`, `model.storedDetails(for:)` | c3nav's details (translated rows, external link like "view in hub"), stored for offline use once viewed |
+| `C3NavLocationIcon` | the round colored icon, exactly like the pin on the map; `model.marker(for:)` gives its data |
+| `C3NavLocationHeader` | icon, title and subtitle (kind, whereabouts, level) |
+| `C3NavLocationDetailRows` | the detail rows as `LabeledContent` for a `List`/`Form`; technical rows (ID, slug, …) hidden; linked locations call back when tapped |
+| `C3NavLocationShareLink` | shares the location's page on the c3nav website (`model.shareURL(for:)`) |
+
+When your UI covers part of the map, e.g. a bottom sheet with the details, tell the model,
+so selections are centered and the venue is kept in the rest of the map:
+
+```swift
+.sheet(isPresented: $showsDetails) {
+    LocationDetailSheet(location: location, model: model)
+        .presentationDetents([.height(230), .medium, .large])
+        .presentationBackgroundInteraction(.enabled(upThrough: .medium))
+        .onGeometryChange(for: CGFloat.self) { $0.size.height + $0.safeAreaInsets.bottom } action: { height in
+            model.setContentInsets(EdgeInsets(top: 0, leading: 0, bottom: height, trailing: 0))
+        }
+}
+.onChange(of: model.selectedLocationID) { model.revealSelectedLocation() }
+```
+
+The explorer's `LocationDetailSheet.swift` is a complete example: header, share and hub
+buttons, all details, linked locations, in a native bottom sheet (an inspector on macOS).
+
+### 7. Background downloads and the Live Activity (iOS)
 With the Info.plist entries from step 3, register once, before starting downloads:
 
 ```swift
@@ -128,7 +157,7 @@ run while the app is open.
 The Simulator doesn't run background tasks, so try this on a device. If submitting the
 task fails, the reason is logged (subsystem `C3NavKit`, category `BackgroundDownloads`).
 
-### 7. App extensions
+### 8. App extensions
 Widgets, App Intents or other extensions can use **C3NavCore** (e.g. `C3NavClient`,
 `C3NavCache`, `LocationCatalog.search`) or show a `C3NavMapView`. Each process has its
 own store by default, in its own container. To share stored and downloaded data between
@@ -145,14 +174,14 @@ let model = C3NavMapModel(
 Start offline downloads from the app, not from extensions: only the app can run them
 as background tasks.
 
-### 8. Storage
+### 9. Storage
 By default, data goes to Application Support (`C3NavKit/<host>.sqlite`, excluded from
 iCloud backup). A browsed map takes a few MB, a downloaded venue 15–25 MB. Use
 `model.offlineMap.storedSize` to show it, `model.offlineMap.delete()` to remove tiles,
 `C3NavStore.deletePersistentData(for:)` to remove everything for an instance, or
 `storage: .inMemory` / `.disabled` to not store anything.
 
-### 9. Be nice to c3nav
+### 10. Be nice to c3nav
 c3nav runs on volunteer infrastructure and renders tiles on demand. The library sends a
 `C3NavKit` user agent, re-checks stored data with cheap conditional requests, and
 downloads with 4 requests at a time and backoff. Please still talk to the c3nav team
@@ -284,7 +313,8 @@ model.select(location, insets: EdgeInsets(top: 0, leading: 0, bottom: sheetHeigh
 - [x] Disk cache for tiles, re-checked when the map version changes
 - [x] Offline download, continuing in the background on iOS
 - [x] Location search across levels, select to fly there
-- [ ] Location details (`map/locations/{id}/display/`), group search (e.g. all WCs)
+- [x] Location details and building blocks for detail views
+- [ ] Group search (e.g. all WCs)
 - [ ] Routing (`routing/route/`)
 - [ ] User position (`positioning/locate/`)
 - [ ] Map themes and the coordinate grid
