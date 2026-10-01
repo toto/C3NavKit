@@ -9,41 +9,81 @@ struct TileImage: @unchecked Sendable {
     let cgImage: CGImage
 }
 
-/// Downloads, decodes and keeps tile images for the map view.
+/// Loads, decodes and keeps tile images for the map view: from memory, the store, then
+/// the network; see ``C3NavTileLoader``.
 @MainActor
 @Observable
 final class TileStore {
     private(set) var images: [TileCoordinate: TileImage] = [:]
 
+    /// The map version each tile in memory was confirmed at. `.some(nil)`: while the
+    /// version was unknown.
+    @ObservationIgnored private var checkedVersions: [TileCoordinate: String?] = [:]
     @ObservationIgnored private var inFlight: Set<TileCoordinate> = []
-    private let template: TileURLTemplate
-    private let tileServer: URL
-    private let session: URLSession
+    /// Tiles whose network request failed, e.g. offline, aren't retried before this.
+    @ObservationIgnored private var retryDates: [TileCoordinate: Date] = [:]
+    @ObservationIgnored private var lastRequested: [TileCoordinate] = []
+    @ObservationIgnored let loader: C3NavTileLoader
     /// Soft limit on decoded images kept in memory.
     @ObservationIgnored var capacity = 512
+    static let retryDelay: TimeInterval = 30
 
-    init(template: TileURLTemplate, tileServer: URL, session: URLSession) {
-        self.template = template
-        self.tileServer = tileServer
-        self.session = session
-    }
-
-    /// Starts loading any of `tiles` that aren't loaded or loading yet, and evicts
-    /// images that aren't needed anymore once over ``capacity``.
-    func request(_ tiles: [TileCoordinate]) {
-        for tile in tiles where images[tile] == nil && !inFlight.contains(tile) {
-            inFlight.insert(tile)
-            let url = template.url(for: tile, tileServer: tileServer)
-            Task {
-                defer { inFlight.remove(tile) }
-                do {
-                    images[tile] = try await Self.fetchImage(from: url, session: session)
-                } catch {
-                    // TODO: Retry with backoff; remember tiles that don't exist (404).
-                }
+    /// The current map version. When it changes, tiles on screen are re-checked.
+    @ObservationIgnored var mapVersion: String? {
+        didSet {
+            if mapVersion != oldValue {
+                retryDates = [:]
+                request(lastRequested)
             }
         }
+    }
+
+    init(loader: C3NavTileLoader, mapVersion: String?) {
+        self.loader = loader
+        self.mapVersion = mapVersion
+    }
+
+    /// Starts loading any of `tiles` that aren't loaded or current yet, and evicts images
+    /// that aren't needed anymore once over ``capacity``.
+    func request(_ tiles: [TileCoordinate]) {
+        lastRequested = tiles
+        let now = Date.now
+        for tile in tiles where !inFlight.contains(tile) && needsLoading(tile) && retryDates[tile].map({ $0 <= now }) != false {
+            load(tile)
+        }
         evict(keeping: Set(tiles))
+    }
+
+    private func needsLoading(_ tile: TileCoordinate) -> Bool {
+        guard images[tile] != nil, let checkedVersion = checkedVersions[tile] else { return true }
+        return mapVersion != nil && checkedVersion != mapVersion
+    }
+
+    private func load(_ tile: TileCoordinate) {
+        inFlight.insert(tile)
+        let version = mapVersion
+        Task {
+            defer { inFlight.remove(tile) }
+            // Show a stored tile right away; done if it's from the current map version.
+            if images[tile] == nil, let stored = await loader.stored(tile, mapVersion: version),
+               let image = await Self.decode(stored.data) {
+                images[tile] = image
+                if stored.isCurrent {
+                    checkedVersions[tile] = version
+                    return
+                }
+            }
+            do {
+                if let data = try await loader.refresh(tile, mapVersion: version), let image = await Self.decode(data) {
+                    images[tile] = image
+                }
+                checkedVersions[tile] = version
+                retryDates[tile] = nil
+            } catch {
+                // Keep showing what's there, and try again later.
+                retryDates[tile] = .now + Self.retryDelay
+            }
+        }
     }
 
     // TODO: Prefer evicting tiles far from the current zoom and level.
@@ -51,21 +91,16 @@ final class TileStore {
         guard images.count > capacity else { return }
         for tile in images.keys where !needed.contains(tile) {
             images[tile] = nil
+            checkedVersions[tile] = nil
             if images.count <= capacity * 3 / 4 { break }
         }
     }
 
     @concurrent
-    nonisolated private static func fetchImage(from url: URL, session: URLSession) async throws -> TileImage {
-        let (data, response) = try await session.data(from: url)
-        guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
-            throw C3NavError.invalidResponse
-        }
+    nonisolated private static func decode(_ data: Data) async -> TileImage? {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil),
               let image = CGImageSourceCreateImageAtIndex(source, 0, nil)
-        else {
-            throw C3NavError.invalidResponse
-        }
+        else { return nil }
         return TileImage(cgImage: image)
     }
 }

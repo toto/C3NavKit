@@ -82,10 +82,21 @@ public struct C3NavClient: Sendable {
     /// response, asks whether it changed, and returns `nil` if it didn't (HTTP 304).
     public func fetch(_ path: String, ifNoneMatch etag: String? = nil) async throws -> Fetched? {
         var request = URLRequest(url: url(for: path))
-        // C3NavStore is the cache; URLCache mustn't answer conditional requests itself.
-        request.cachePolicy = .reloadIgnoringLocalCacheData
         request.setValue(apiKey, forHTTPHeaderField: "X-API-Key")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
+        return try await perform(request, ifNoneMatch: etag)
+    }
+
+    /// Fetches a tile image. With an `etag` from an earlier response, returns `nil` if the
+    /// tile didn't change (HTTP 304).
+    public func fetchTile(at url: URL, ifNoneMatch etag: String? = nil) async throws -> Fetched? {
+        try await perform(URLRequest(url: url), ifNoneMatch: etag)
+    }
+
+    private func perform(_ request: URLRequest, ifNoneMatch etag: String?) async throws -> Fetched? {
+        var request = request
+        // C3NavStore is the cache; URLCache mustn't answer conditional requests itself.
+        request.cachePolicy = .reloadIgnoringLocalCacheData
         request.setValue(Self.userAgent, forHTTPHeaderField: "User-Agent")
         if let etag {
             request.setValue(etag, forHTTPHeaderField: "If-None-Match")

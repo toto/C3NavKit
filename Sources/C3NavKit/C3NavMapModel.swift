@@ -164,6 +164,9 @@ public final class C3NavMapModel {
         if case .loading = phase { return }
         if manifest == nil {
             phase = .loading
+            if mapVersion == nil, let stored = await store?.value(for: Self.mapVersionKey) {
+                setMapVersion(stored)
+            }
             if let cached = await cache?.cachedManifest() {
                 apply(cached)
                 if let locations = await cache?.cachedLocations() {
@@ -173,9 +176,13 @@ public final class C3NavMapModel {
         }
 
         do {
+            async let version = client.mapVersion()
             if let fresh = try await refreshedManifest() {
                 apply(fresh)
             }
+            let currentVersion = try await version
+            setMapVersion(currentVersion)
+            try? await store?.setValue(currentVersion, for: Self.mapVersionKey)
             refreshError = nil
         } catch {
             refreshError = error
@@ -185,6 +192,17 @@ public final class C3NavMapModel {
             }
         }
         await loadLocations()
+    }
+
+    /// The current map data version (see ``C3NavClient/mapVersion()``), or the last known
+    /// one. Stored tiles from other versions are re-checked when shown.
+    public private(set) var mapVersion: String?
+
+    private static let mapVersionKey = "mapVersion"
+
+    private func setMapVersion(_ version: String) {
+        mapVersion = version
+        tiles?.mapVersion = version
     }
 
     /// Why the latest refresh failed, e.g. while offline. The map keeps showing stored
@@ -239,7 +257,8 @@ public final class C3NavMapModel {
     func apply(_ manifest: MapManifest) {
         guard manifest != self.manifest else { return }
         if tiles == nil || self.manifest?.tileServer != manifest.tileServer {
-            tiles = TileStore(template: tileTemplate, tileServer: manifest.tileServer, session: client.session)
+            let loader = C3NavTileLoader(client: client, store: store, template: tileTemplate, tileServer: manifest.tileServer)
+            tiles = TileStore(loader: loader, mapVersion: mapVersion)
         }
         if selectedLevelID == nil {
             selectedLevelID = manifest.initialLevel?.id

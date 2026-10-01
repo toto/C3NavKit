@@ -1,6 +1,9 @@
 import C3NavCore
+import CoreGraphics
 import Foundation
+import ImageIO
 import Synchronization
+import UniformTypeIdentifiers
 
 /// A fake c3nav instance for tests: serves JSON with ETags, answers conditional requests
 /// with 304, records requests, and can go offline.
@@ -15,6 +18,8 @@ public final class FakeC3NavServer: Sendable {
     private struct State {
         var isOffline = false
         var responses: [String: Response] = [:]
+        var tiles: [String: Response] = [:]
+        var defaultTile = Response(body: Fixtures.png(gray: 128), etag: "\"tile-1\"")
         var requests: [URLRequest] = []
     }
 
@@ -56,6 +61,21 @@ public final class FakeC3NavServer: Sendable {
         state.withLock { $0.responses[path] = Response(body: Data(json.utf8), etag: etag) }
     }
 
+    /// Replaces the image for a tile path, e.g. `/map/1/0/0/-1.png`.
+    public func setTile(_ data: Data, etag: String, for path: String) {
+        state.withLock { $0.tiles[path] = Response(body: data, etag: etag) }
+    }
+
+    /// Replaces the image of every tile without its own.
+    public func setDefaultTile(_ data: Data, etag: String) {
+        state.withLock { $0.defaultTile = Response(body: data, etag: etag) }
+    }
+
+    /// Tile requests received so far.
+    public var tileRequests: [URLRequest] {
+        requests.filter { $0.url!.path().hasPrefix("/map/") }
+    }
+
     /// Requests received so far, oldest first.
     public var requests: [URLRequest] {
         state.withLock { $0.requests }
@@ -65,8 +85,15 @@ public final class FakeC3NavServer: Sendable {
         try state.withLock { state in
             state.requests.append(request)
             guard !state.isOffline else { throw URLError(.notConnectedToInternet) }
-            let path = request.url!.path().replacingOccurrences(of: "/api/v2/", with: "")
-            guard let response = state.responses[path] else { return (404, [:], Data()) }
+            let urlPath = request.url!.path()
+            let response: Response
+            if urlPath.hasPrefix("/map/") {
+                response = state.tiles[urlPath] ?? state.defaultTile
+            } else if let api = state.responses[urlPath.replacingOccurrences(of: "/api/v2/", with: "")] {
+                response = api
+            } else {
+                return (404, [:], Data())
+            }
             if request.value(forHTTPHeaderField: "If-None-Match") == response.etag {
                 return (304, ["ETag": response.etag], Data())
             }
@@ -108,10 +135,22 @@ final class FakeURLProtocol: URLProtocol {
 
 /// Small but realistic API responses.
 public enum Fixtures {
+    /// A 4 × 4 px PNG in one shade of grey.
+    public static func png(gray: UInt8) -> Data {
+        let context = CGContext(data: nil, width: 4, height: 4, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue)!
+        context.setFillColor(gray: CGFloat(gray) / 255, alpha: 1)
+        context.fill(CGRect(x: 0, y: 0, width: 4, height: 4))
+        let data = NSMutableData()
+        let destination = CGImageDestinationCreateWithData(data, UTType.png.identifier as CFString, 1, nil)!
+        CGImageDestinationAddImage(destination, context.makeImage()!, nil)
+        CGImageDestinationFinalize(destination)
+        return data as Data
+    }
+
     public static let responses: [String: String] = [
         C3NavClient.Path.bounds: #"{"bounds": [[0, 0], [1200, 1200]]}"#,
         C3NavClient.Path.settings: """
-            {"initial_bounds": [[0, 0], [300, 150]], "initial_level": 1, "grid": null, "tile_server": "https://tiles.example.test/"}
+            {"initial_bounds": [[0, 0], [300, 150]], "initial_level": 1, "grid": null, "tile_server": null}
             """,
         C3NavClient.Path.levels: """
             [

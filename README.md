@@ -56,8 +56,13 @@ Support, excluded from backups). The map opens instantly from stored data, then 
 each part with a conditional request, which is a cheap `304 Not Modified` when nothing
 changed. Offline, it keeps working from stored data; `model.refreshError` says why the
 last refresh failed. Pass `storage: .inMemory` or `.disabled` to opt out, and use
-`C3NavStore.deletePersistentData(for:)` to remove an instance's data. Tiles are cached
-and downloadable for offline use in upcoming steps.
+`C3NavStore.deletePersistentData(for:)` to remove an instance's data.
+
+Tiles are stored too, with the map version they were fetched at (`updates/fetch`'s
+`last_map_update`, which changes when the c3nav editors publish map changes). Tiles from
+the current version are used without a request; older ones are shown right away and
+re-checked in the background, again with conditional requests. Downloading a whole venue
+for offline use is coming next.
 
 ## Search and selection
 
@@ -126,7 +131,8 @@ model.select(location, insets: EdgeInsets(top: 0, leading: 0, bottom: sheetHeigh
 - [x] Location markers: zoom-dependent, strictly prioritized, no overlaps, tap to select
 - [x] Momentum after drags, rubber-banding at the venue's edges, interruptible animations
 - [x] Stored map data and locations: instant start, offline start
-- [ ] Disk cache for tiles, offline download
+- [x] Disk cache for tiles, re-checked when the map version changes
+- [ ] Offline download
 - [x] Location search across levels, select to fly there
 - [ ] Location details (`map/locations/{id}/display/`), group search (e.g. all WCs)
 - [ ] Routing (`routing/route/`)
