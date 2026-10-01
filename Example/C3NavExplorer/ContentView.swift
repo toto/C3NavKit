@@ -3,7 +3,8 @@ import SwiftUI
 
 struct ContentView: View {
     @State private var instance = Instance.default
-    @State private var model = C3NavMapModel(instance: Instance.default.url)
+    @State private var model = makeModel(for: Instance.default)
+    @AppStorage(OfflineSimulation.defaultsKey) private var simulatesOffline = false
     @State private var showsDebugInfo = true
     @State private var showsSearch = false
 
@@ -51,13 +52,24 @@ struct ContentView: View {
                             Toggle("Markers", systemImage: "mappin.and.ellipse", isOn: $model.showsMarkers)
                             Toggle("Marker Frames", systemImage: "rectangle.dashed", isOn: $model.showsMarkerFrames)
                             Toggle("Debug Info", systemImage: "ladybug", isOn: $showsDebugInfo)
+                            Toggle("Simulate Offline", systemImage: "wifi.slash", isOn: $simulatesOffline)
                         }
                     }
                 }
         }
         .onChange(of: instance) {
-            model = C3NavMapModel(instance: instance.url)
+            model = Self.makeModel(for: instance)
         }
+        .onChange(of: simulatesOffline) {
+            Task { await model.load() }
+        }
+    }
+}
+
+extension ContentView {
+    /// Map data is stored on disk (the default), and requests can be failed on purpose.
+    static func makeModel(for instance: Instance) -> C3NavMapModel {
+        C3NavMapModel(client: C3NavClient(baseURL: instance.url, session: OfflineSimulation.session))
     }
 }
 
@@ -150,6 +162,9 @@ private struct DebugOverlay: View {
                 let zoom = model.viewport.zoom
                 let candidates = model.markers(onLevel: levelID).filter { $0.isVisible(atZoom: zoom) }.count
                 Text("markers \(model.markerPlacements(onLevel: levelID, atZoom: zoom).count) of \(candidates)")
+            }
+            if model.refreshError != nil {
+                Text("offline: showing stored data")
             }
             if let location = model.selectedLocation {
                 Text("selected \(location.title)")

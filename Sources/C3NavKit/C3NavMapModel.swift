@@ -87,14 +87,30 @@ public final class C3NavMapModel {
         let isSelected: Bool
     }
 
+    /// Where map data is kept between launches.
+    public enum Storage: Sendable {
+        /// In Application Support, per instance; see ``C3NavStore/persistent(for:)``.
+        case persistent
+        /// In a database file at this URL.
+        case file(URL)
+        /// In memory only, e.g. for previews and tests.
+        case inMemory
+        /// Not kept: everything comes from the network.
+        case disabled
+    }
+
+    public let storage: Storage
+
     public init(
         client: C3NavClient,
+        storage: Storage = .persistent,
         tileTemplate: TileURLTemplate = .png,
         tileScheme: TileScheme = .c3nav,
         markerLayoutEngine: MarkerLayoutEngine = MarkerLayoutEngine(),
         makeMarker: @escaping MarkerProvider = MapMarker.init(location:catalog:)
     ) {
         self.client = client
+        self.storage = storage
         self.tileTemplate = tileTemplate
         self.tileScheme = tileScheme
         self.markerLayoutEngine = markerLayoutEngine
@@ -102,8 +118,31 @@ public final class C3NavMapModel {
     }
 
     /// Convenience for guest access to an instance, e.g. `https://39c3.c3nav.de`.
-    public convenience init(instance: URL) {
-        self.init(client: C3NavClient(baseURL: instance))
+    public convenience init(instance: URL, storage: Storage = .persistent) {
+        self.init(client: C3NavClient(baseURL: instance), storage: storage)
+    }
+
+    /// The store behind ``storage``, opened on first use rather than in `init`, so creating
+    /// a model has no side effects. `nil` without storage, or if it can't be opened.
+    public var store: C3NavStore? {
+        if let openedStore {
+            return openedStore
+        }
+        let store: C3NavStore?
+        switch storage {
+        case .persistent: store = try? C3NavStore.persistent(for: client.baseURL)
+        case .file(let url): store = try? C3NavStore(fileURL: url)
+        case .inMemory: store = try? C3NavStore(fileURL: nil)
+        case .disabled: store = nil
+        }
+        openedStore = store
+        return store
+    }
+
+    @ObservationIgnored private var openedStore: C3NavStore?
+
+    private var cache: C3NavCache? {
+        store.map { C3NavCache(client: client, store: $0) }
     }
 
     public var manifest: MapManifest? {
@@ -116,32 +155,72 @@ public final class C3NavMapModel {
 
     // MARK: - Loading
 
-    /// Fetches the map manifest, then the locations for markers. Does nothing if the map
-    /// is already loaded or loading.
+    /// Loads the map, then the locations for markers.
+    ///
+    /// Stored data is shown right away; then each part is refreshed from the network if it
+    /// changed. Offline, the map works from stored data, and only fails if there is none.
+    /// Calling this again refreshes what's shown.
     public func load() async {
-        switch phase {
-        case .loading, .loaded: return
-        case .idle, .failed: break
+        if case .loading = phase { return }
+        if manifest == nil {
+            phase = .loading
+            if let cached = await cache?.cachedManifest() {
+                apply(cached)
+                if let locations = await cache?.cachedLocations() {
+                    apply(locations)
+                }
+            }
         }
 
-        phase = .loading
         do {
-            apply(try await client.manifest())
+            if let fresh = try await refreshedManifest() {
+                apply(fresh)
+            }
+            refreshError = nil
         } catch {
-            phase = .failed(error)
-            return
+            refreshError = error
+            if manifest == nil {
+                phase = Task.isCancelled ? .idle : .failed(error)
+                return
+            }
         }
         await loadLocations()
     }
 
-    /// Fetches (or refreshes) the locations shown as markers.
+    /// Why the latest refresh failed, e.g. while offline. The map keeps showing stored
+    /// data meanwhile.
+    public private(set) var refreshError: (any Error)?
+
+    /// Loads (or refreshes) the locations shown as markers and searched.
     public func loadLocations() async {
+        if locations == nil, let cached = await cache?.cachedLocations() {
+            apply(cached)
+        }
         do {
-            apply(try await client.locations())
+            if let fresh = try await refreshedLocations() {
+                apply(fresh)
+            }
             locationsError = nil
         } catch {
-            locationsError = error
+            // Stored locations are still shown.
+            locationsError = locations == nil ? error : nil
+            refreshError = error
         }
+    }
+
+    /// The manifest from the network, or `nil` if the stored one is still current.
+    private func refreshedManifest() async throws -> MapManifest? {
+        if let cache {
+            return try await cache.refreshedManifest()
+        }
+        return try await client.manifest()
+    }
+
+    private func refreshedLocations() async throws -> LocationCatalog? {
+        if let cache {
+            return try await cache.refreshedLocations()
+        }
+        return try await client.locations()
     }
 
     /// Starts showing markers for the catalog's locations.
@@ -156,9 +235,12 @@ public final class C3NavMapModel {
         }
     }
 
-    /// Starts showing a loaded manifest.
+    /// Starts showing a loaded manifest, or an updated one.
     func apply(_ manifest: MapManifest) {
-        tiles = TileStore(template: tileTemplate, tileServer: manifest.tileServer, session: client.session)
+        guard manifest != self.manifest else { return }
+        if tiles == nil || self.manifest?.tileServer != manifest.tileServer {
+            tiles = TileStore(template: tileTemplate, tileServer: manifest.tileServer, session: client.session)
+        }
         if selectedLevelID == nil {
             selectedLevelID = manifest.initialLevel?.id
         }

@@ -8,7 +8,7 @@ import AppKit
 
 extension View {
     /// Calls `action` as soon as a finger or mouse button goes down on the view, without
-    /// getting in the way of its gestures. On iOS 17 and visionOS, does nothing.
+    /// getting in the way of its gestures. On visionOS, does nothing.
     func onTouchDown(perform action: @escaping () -> Void) -> some View {
         modifier(TouchDownModifier(action: action))
     }
@@ -19,11 +19,7 @@ private struct TouchDownModifier: ViewModifier {
 
     func body(content: Content) -> some View {
         #if os(iOS)
-        if #available(iOS 18, *) {
-            content.gesture(TouchDownGesture(action: action))
-        } else {
-            content
-        }
+        content.gesture(TouchDownGesture(action: action))
         #elseif os(macOS)
         content.overlay {
             MouseDownObserver(action: action)
@@ -35,7 +31,6 @@ private struct TouchDownModifier: ViewModifier {
 }
 
 #if os(iOS)
-@available(iOS 18, *)
 private struct TouchDownGesture: UIGestureRecognizerRepresentable {
     let action: () -> Void
 

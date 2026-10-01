@@ -22,21 +22,21 @@ public struct C3NavClient: Sendable {
     // MARK: - Endpoints
 
     public func bounds() async throws -> MapRect {
-        struct Response: Decodable { let bounds: MapRect }
-        return try await get("map/bounds/", as: Response.self).bounds
+        try await get(Path.bounds, as: BoundsResponse.self).bounds
     }
 
     public func settings() async throws -> MapSettings {
-        try await get("map/settings/")
+        try await get(Path.settings)
     }
 
     public func levels() async throws -> [Level] {
-        try await get("mapdata/levels/")
+        try await get(Path.levels)
     }
 
-    /// All locations and location groups. This is a big response (about 800 KB on 39C3).
+    /// All locations and location groups. This is a big response (about 800 KB on 39C3,
+    /// 90 KB compressed).
     public func locations() async throws -> LocationCatalog {
-        try await get("map/locations/full/")
+        try await get(Path.locations)
     }
 
     /// Fetches bounds, settings and levels in parallel.
@@ -44,35 +44,89 @@ public struct C3NavClient: Sendable {
         async let bounds = self.bounds()
         async let settings = self.settings()
         async let levels = self.levels()
-        let resolvedSettings = try await settings
-        return try await MapManifest(
-            bounds: bounds,
-            settings: resolvedSettings,
-            levels: levels,
-            tileServer: resolvedSettings.tileServer ?? baseURL.appending(path: "map/")
-        )
+        return try await makeManifest(bounds: bounds, settings: settings, levels: levels)
+    }
+
+    /// Identifies the current map data. Changes whenever the c3nav editors publish map
+    /// changes, which may change tiles.
+    public func mapVersion() async throws -> String {
+        struct Updates: Decodable { let lastMapUpdate: String }
+        return try await get(Path.updates, as: Updates.self).lastMapUpdate
     }
 
     // MARK: - Plumbing
 
-    /// Performs a GET request against `/api/v2/<path>` and decodes the JSON response.
-    public func get<Response: Decodable>(_ path: String, as type: Response.Type = Response.self) async throws -> Response {
+    /// API paths, relative to `/api/v2/`.
+    public enum Path {
+        public static let bounds = "map/bounds/"
+        public static let settings = "map/settings/"
+        public static let levels = "mapdata/levels/"
+        public static let locations = "map/locations/full/"
+        public static let updates = "updates/fetch/"
+    }
+
+    struct BoundsResponse: Decodable {
+        let bounds: MapRect
+    }
+
+    /// Sent with every request, so c3nav can tell where traffic comes from.
+    public static let userAgent = "C3NavKit/0.1"
+
+    /// A response body and its ETag.
+    public struct Fetched: Sendable {
+        public let data: Data
+        public let etag: String?
+    }
+
+    /// Performs a GET request against `/api/v2/<path>`. With an `etag` from an earlier
+    /// response, asks whether it changed, and returns `nil` if it didn't (HTTP 304).
+    public func fetch(_ path: String, ifNoneMatch etag: String? = nil) async throws -> Fetched? {
         var request = URLRequest(url: url(for: path))
+        // C3NavStore is the cache; URLCache mustn't answer conditional requests itself.
+        request.cachePolicy = .reloadIgnoringLocalCacheData
         request.setValue(apiKey, forHTTPHeaderField: "X-API-Key")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue(Self.userAgent, forHTTPHeaderField: "User-Agent")
+        if let etag {
+            request.setValue(etag, forHTTPHeaderField: "If-None-Match")
+        }
 
         let (data, response) = try await session.data(for: request)
         guard let http = response as? HTTPURLResponse else {
             throw C3NavError.invalidResponse
         }
+        if http.statusCode == 304 {
+            return nil
+        }
         guard (200..<300).contains(http.statusCode) else {
             throw C3NavError.httpStatus(http.statusCode, body: String(data: data, encoding: .utf8))
         }
+        return Fetched(data: data, etag: http.value(forHTTPHeaderField: "ETag"))
+    }
+
+    /// Performs a GET request against `/api/v2/<path>` and decodes the JSON response.
+    public func get<Response: Decodable>(_ path: String, as type: Response.Type = Response.self) async throws -> Response {
+        guard let fetched = try await fetch(path) else {
+            throw C3NavError.invalidResponse
+        }
+        return try Self.decode(Response.self, from: fetched.data, path: path)
+    }
+
+    static func decode<T: Decodable>(_ type: T.Type, from data: Data, path: String) throws -> T {
         do {
-            return try Self.makeDecoder().decode(Response.self, from: data)
+            return try makeDecoder().decode(T.self, from: data)
         } catch {
             throw C3NavError.decoding(path: path, underlying: error)
         }
+    }
+
+    func makeManifest(bounds: MapRect, settings: MapSettings, levels: [Level]) -> MapManifest {
+        MapManifest(
+            bounds: bounds,
+            settings: settings,
+            levels: levels,
+            tileServer: settings.tileServer ?? baseURL.appending(path: "map/")
+        )
     }
 
     func url(for path: String) -> URL {
