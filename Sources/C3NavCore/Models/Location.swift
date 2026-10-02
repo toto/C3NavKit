@@ -34,6 +34,9 @@ public struct Location: Identifiable, Hashable, Sendable {
     public let searchTerms: String
     /// Whether the location should show up in search results.
     public let canSearch: Bool
+    /// The ID of the space an area or POI is in, e.g. the hall a stage is in. `nil` for
+    /// spaces and levels.
+    public let spaceID: Int?
 
     public init(
         id: Int,
@@ -48,7 +51,8 @@ public struct Location: Identifiable, Hashable, Sendable {
         bounds: MapRect? = nil,
         groupIDs: [Int] = [],
         searchTerms: String = "",
-        canSearch: Bool = true
+        canSearch: Bool = true,
+        spaceID: Int? = nil
     ) {
         self.id = id
         self.kind = kind
@@ -63,6 +67,7 @@ public struct Location: Identifiable, Hashable, Sendable {
         self.groupIDs = groupIDs
         self.searchTerms = searchTerms
         self.canSearch = canSearch
+        self.spaceID = spaceID
     }
 }
 
@@ -83,6 +88,7 @@ extension Location: Decodable {
         case groupIDs = "groups"
         case searchTerms = "addSearch"
         case canSearch
+        case spaceID = "space"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -108,7 +114,8 @@ extension Location: Decodable {
             bounds: try container.decodeIfPresent(MapRect.self, forKey: .bounds),
             groupIDs: try container.decodeIfPresent([Int].self, forKey: .groupIDs) ?? [],
             searchTerms: try container.decodeIfPresent(String.self, forKey: .searchTerms) ?? "",
-            canSearch: try container.decodeIfPresent(Bool.self, forKey: .canSearch) ?? true
+            canSearch: try container.decodeIfPresent(Bool.self, forKey: .canSearch) ?? true,
+            spaceID: try container.decodeIfPresent(Int.self, forKey: .spaceID)
         )
     }
 }

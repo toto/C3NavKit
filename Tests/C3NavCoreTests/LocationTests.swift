@@ -11,7 +11,7 @@ struct LocationTests {
           {"locationtype": "area", "id": 579, "slug": "heaven", "title": "Heaven", "subtitle": "Area, K7-M9, Hall X, Level 1",
            "effective_icon": "cloud_queue", "effective_label_settings": {"min_zoom": 1.2, "max_zoom": 10.0, "font_size": 20},
            "label_override": null, "groups": [630, 633], "point": [2, 202.42, 191.32], "bounds": [[189.0, 175.0], [216.0, 208.0]]},
-          {"locationtype": "poi", "id": 631, "slug": "gate-h2", "title": "Gate H2: Delivery West/Hall H", "subtitle": "Gate",
+          {"locationtype": "poi", "id": 631, "space": 6, "slug": "gate-h2", "title": "Gate H2: Delivery West/Hall H", "subtitle": "Gate",
            "effective_icon": "door_front", "effective_label_settings": {"min_zoom": 2.6, "max_zoom": 10.0, "font_size": 16},
            "label_override": "Gate H2", "groups": [786], "geometry": null, "point": [1, 51.15, 189.34]},
           {"locationtype": "space", "id": 6, "slug": "hall-h", "title": "Hall H", "subtitle": "Space",
@@ -46,6 +46,9 @@ struct LocationTests {
         #expect(gate.point == LevelPoint(levelID: 1, point: MapPoint(x: 51.15, y: 189.34)))
         #expect(gate.labelSettings == LabelSettings(minZoom: 2.6, maxZoom: 10, fontSize: 16))
         #expect(catalog.groups(of: gate).map(\.title) == ["Gate"])
+        #expect(gate.spaceID == 6)
+        // Spaces aren't in a space themselves.
+        #expect(catalog.locations.first { $0.kind == .space }?.spaceID == nil)
     }
 
     @Test func emptyLabelOverrideMeansNone() {
