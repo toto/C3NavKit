@@ -44,7 +44,10 @@ struct MarkerLayer: View, Animatable {
                 .transition(.opacity)
             }
         }
-        .frame(width: size.width, height: size.height, alignment: .topLeading)
+        // Flexible rather than fixed at `size`: a fixed size would be the least the map
+        // can shrink to, which on the Mac, where `size` includes the area beneath the
+        // toolbar, makes the window grow without end.
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .animation(.easeInOut(duration: 0.2), value: visibleMarkers.map(\.placement))
     }
 
