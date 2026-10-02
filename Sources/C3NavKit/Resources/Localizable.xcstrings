@@ -161,6 +161,16 @@
         }
       }
     },
+    "Scale": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Maßstab"
+          }
+        }
+      }
+    },
     "Share": {
       "localizations": {
         "de": {

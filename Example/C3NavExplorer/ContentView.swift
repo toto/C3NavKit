@@ -16,7 +16,8 @@ struct ContentView: View {
         NavigationStack {
             C3NavMapView(model: model)
                 .c3navMapAppearance(appearance)
-                .overlay(alignment: .bottomLeading) {
+                // The scale bar is in the bottom leading corner.
+                .overlay(alignment: .topLeading) {
                     if showsDebugInfo {
                         DebugOverlay(model: model)
                             .padding()
@@ -86,6 +87,23 @@ struct ContentView: View {
                             Button("Offline Map…", systemImage: "arrow.down.circle") {
                                 showsOfflineMap = true
                             }
+                            if let grid = model.grid {
+                                Menu("Jump to Grid Square", systemImage: "scope") {
+                                    ForEach(grid.columnBands) { column in
+                                        Menu(column.label) {
+                                            ForEach(grid.rowBands) { row in
+                                                let cell = MapSettings.Grid.Cell(column: column, row: row)
+                                                Button(cell.name) {
+                                                    model.showsGrid = true
+                                                    model.show(cell)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                Toggle("Grid", systemImage: "squareshape.split.3x3", isOn: $model.showsGrid)
+                            }
+                            Toggle("Scale", systemImage: "ruler", isOn: $model.showsScale)
                             Toggle("Markers", systemImage: "mappin.and.ellipse", isOn: $model.showsMarkers)
                             Toggle("Marker Frames", systemImage: "rectangle.dashed", isOn: $model.showsMarkerFrames)
                             Toggle("Debug Info", systemImage: "ladybug", isOn: $showsDebugInfo)
