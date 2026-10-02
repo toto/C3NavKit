@@ -41,6 +41,23 @@ public struct LocationCatalog: Sendable {
     public func groups(of location: Location) -> [LocationGroup] {
         location.groupIDs.compactMap { groupsByID[$0] }
     }
+
+    /// The places closest to a location on its level, nearest first: everything that can
+    /// be searched for, except levels and the space the location is in. Empty for
+    /// locations without a point.
+    public func locations(near location: Location, limit: Int = 10) -> [Location] {
+        guard let origin = location.point else { return [] }
+        return locations
+            .compactMap { candidate -> (location: Location, distance: Double)? in
+                guard candidate.id != location.id, candidate.id != location.spaceID,
+                      candidate.kind != .level, candidate.canSearch,
+                      let point = candidate.point, point.levelID == origin.levelID else { return nil }
+                return (candidate, origin.point.distance(to: point.point))
+            }
+            .sorted { $0.distance != $1.distance ? $0.distance < $1.distance : $0.location.id < $1.location.id }
+            .prefix(limit)
+            .map(\.location)
+    }
 }
 
 extension LocationCatalog: Decodable {
