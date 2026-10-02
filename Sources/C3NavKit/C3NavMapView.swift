@@ -126,8 +126,18 @@ public struct C3NavMapView: View {
 
         return ZStack {
             TileCanvas(viewport: viewport, tiles: drawableTiles, scheme: scheme)
+            if model.showsGrid, let grid = manifest.settings.grid {
+                GridLayer(viewport: viewport, grid: grid, insets: model.coveredInsets)
+            }
             if model.showsMarkers {
                 MarkerLayer(viewport: viewport, model: model, levelID: levelID, size: model.viewSize)
+            }
+            if model.showsScale {
+                ScaleBar(pointsPerMeter: viewport.pointsPerMeter)
+                    .padding(12)
+                    .padding(model.coveredInsets)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+                    .allowsHitTesting(false)
             }
         }
         .task(id: TileRequest(tiles: requestedTiles, isDark: isDark)) {

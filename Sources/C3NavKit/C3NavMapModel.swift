@@ -62,6 +62,11 @@ public final class C3NavMapModel {
     public var showsMarkers = true
     /// Outlines the space each marker reserves, for debugging the layout.
     public var showsMarkerFrames = false
+    /// Shows the coordinate grid's lines, column letters and row numbers, if the instance
+    /// has a ``grid``.
+    public var showsGrid = false
+    /// Shows a scale bar in the bottom leading corner.
+    public var showsScale = false
 
     private var markersByLevel: [Int: [MapMarker]] = [:]
     @ObservationIgnored private let makeMarker: MarkerProvider
@@ -511,7 +516,7 @@ public final class C3NavMapModel {
 
     /// Everything covering the map: along each edge, the larger of ``contentInsets`` and
     /// ``safeAreaInsets`` (both are measured from the view's edges, so they overlap).
-    private var coveredInsets: EdgeInsets {
+    var coveredInsets: EdgeInsets {
         covered(by: contentInsets)
     }
 
@@ -633,6 +638,29 @@ public final class C3NavMapModel {
     public func show(_ rect: MapRect, padding: Double = 20, animated: Bool = false) {
         guard viewSize != .zero else { return }
         setViewport(.fitting(rect, in: viewSize, padding: padding), animated: animated)
+    }
+
+    /// The instance's coordinate grid (the "A1", "B2" squares), if it has one. Known once
+    /// the map is loaded.
+    public var grid: MapSettings.Grid? {
+        manifest?.settings.grid
+    }
+
+    /// Moves and zooms the map to a grid square, fitting it into the part of the view
+    /// that isn't covered by ``contentInsets`` or the safe area.
+    public func show(_ cell: MapSettings.Grid.Cell, animated: Bool = true) {
+        guard viewSize.width > 0, viewSize.height > 0 else { return }
+        let insets = coveredInsets
+        let visibleSize = CGSize(
+            width: max(viewSize.width - insets.leading - insets.trailing, 1),
+            height: max(viewSize.height - insets.top - insets.bottom, 1)
+        )
+        var target = MapViewport.fitting(cell.bounds, in: visibleSize, padding: 32)
+        target.zoom = clampedZoom(target.zoom)
+        let scale = target.pointsPerMeter
+        target.center.x -= (insets.leading - insets.trailing) / 2 / scale
+        target.center.y += (insets.top - insets.bottom) / 2 / scale
+        setViewport(target, animated: animated)
     }
 
     /// Moves the map, keeping the zoom between ``minimumZoom`` and the upper end of
