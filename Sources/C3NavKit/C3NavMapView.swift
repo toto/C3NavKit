@@ -52,13 +52,15 @@ public struct C3NavMapView: View {
                 }
             }
         }
+        // Measured here, inside of `ignoresSafeArea`: the size the map is drawn at,
+        // including what's beneath bars and, on the Mac, an inspector.
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { size in
+            model.updateViewSize(size)
+        }
         .clipped()
         // The map continues beneath bars and the like; the model keeps the venue and
         // selections out from under them.
         .ignoresSafeArea(.container)
-        .onGeometryChange(for: CGSize.self) { $0.size } action: { size in
-            model.updateViewSize(size)
-        }
         // Controls stay inside the safe area.
         .overlay(alignment: .topTrailing) {
             if let manifest = model.manifest {
@@ -126,8 +128,21 @@ public struct C3NavMapView: View {
 
         return ZStack {
             TileCanvas(viewport: viewport, tiles: drawableTiles, scheme: scheme)
+            if model.showsGrid, let grid = manifest.settings.grid {
+                GridLayer(viewport: viewport, grid: grid, insets: model.coveredInsets)
+            }
             if model.showsMarkers {
-                MarkerLayer(viewport: viewport, model: model, levelID: levelID, size: model.viewSize)
+                // Placed in the size the tiles are drawn at, so the two always line up.
+                GeometryReader { proxy in
+                    MarkerLayer(viewport: viewport, model: model, levelID: levelID, size: proxy.size)
+                }
+            }
+            if model.showsScale {
+                ScaleBar(pointsPerMeter: viewport.pointsPerMeter)
+                    .padding(12)
+                    .padding(model.coveredInsets)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+                    .allowsHitTesting(false)
             }
         }
         .task(id: TileRequest(tiles: requestedTiles, isDark: isDark)) {

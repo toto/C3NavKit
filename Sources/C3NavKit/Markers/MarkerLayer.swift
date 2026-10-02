@@ -44,7 +44,10 @@ struct MarkerLayer: View, Animatable {
                 .transition(.opacity)
             }
         }
-        .frame(width: size.width, height: size.height, alignment: .topLeading)
+        // Flexible rather than fixed at `size`: a fixed size would be the least the map
+        // can shrink to, which on the Mac, where `size` includes the area beneath the
+        // toolbar, makes the window grow without end.
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .animation(.easeInOut(duration: 0.2), value: visibleMarkers.map(\.placement))
     }
 
@@ -142,7 +145,8 @@ struct MarkerView: View {
     }
 }
 
-/// A colored circle with a white symbol, like Apple Maps' points of interest.
+/// A colored circle with a white symbol, like Apple Maps' points of interest. Its ring is
+/// a darker shade of the color, or a lighter one on the dark map.
 struct MarkerIcon: View {
     let symbolName: String
     let color: Color
@@ -157,10 +161,29 @@ struct MarkerIcon: View {
                     .foregroundStyle(.white)
             }
             .overlay {
-                Circle().strokeBorder(.white, lineWidth: diameter > MarkerMetrics.iconDiameter ? 2 : 1.5)
+                Circle().strokeBorder(RingStyle(color: color), lineWidth: diameter > MarkerMetrics.iconDiameter ? 2 : 1.5)
             }
             .frame(width: diameter, height: diameter)
             .shadow(color: .black.opacity(0.25), radius: 1.5, y: 0.5)
+    }
+}
+
+/// The pin color mixed with black, or with white on the dark map.
+private struct RingStyle: ShapeStyle {
+    let color: Color
+
+    func resolve(in environment: EnvironmentValues) -> Color.Resolved {
+        let color = color.resolve(in: environment)
+        let isDark = environment.colorScheme == .dark
+        let target: Float = isDark ? 1 : 0
+        let share: Float = isDark ? 0.3 : 0.45
+        return Color.Resolved(
+            colorSpace: .sRGBLinear,
+            red: color.linearRed + (target - color.linearRed) * share,
+            green: color.linearGreen + (target - color.linearGreen) * share,
+            blue: color.linearBlue + (target - color.linearBlue) * share,
+            opacity: color.opacity
+        )
     }
 }
 

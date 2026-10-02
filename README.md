@@ -224,6 +224,23 @@ C3NavMapView(model: model)
     .c3navMapAppearance(.dark)  // or .light; .automatic is the default
 ```
 
+## Grid and scale
+
+Both are off by default:
+
+```swift
+model.showsGrid = true    // grid lines, column letters and row numbers
+model.showsScale = true   // a scale bar in the bottom leading corner
+
+// Jump to a grid square, e.g. the one location details mention.
+if let cell = model.grid?.cell(named: "B8") {
+    model.show(cell)
+}
+```
+
+`model.grid` is `nil` on instances without a grid. Its `columnBands`, `rowBands` and
+`cells` are there for building a picker, and `cell(at:)` finds the square of a point.
+
 ## Camera
 
 Panning feels like a scroll view: drags glide on and slow down, the map rubber-bands at
@@ -330,4 +347,5 @@ model.select(location, insets: EdgeInsets(top: 0, leading: 0, bottom: sheetHeigh
 - [ ] Routing (`routing/route/`)
 - [ ] User position (`positioning/locate/`)
 - [x] Dark map
-- [ ] Server-side map themes and the coordinate grid
+- [x] Coordinate grid, scale bar, jump to a grid square
+- [ ] Server-side map themes
