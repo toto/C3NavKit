@@ -14,6 +14,11 @@ public struct MapPoint: Hashable, Sendable {
     }
 
     public static let zero = MapPoint(x: 0, y: 0)
+
+    /// The distance to another point, in meters.
+    public func distance(to other: MapPoint) -> Double {
+        hypot(other.x - x, other.y - y)
+    }
 }
 
 extension MapPoint: Codable {
