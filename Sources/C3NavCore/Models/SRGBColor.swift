@@ -61,4 +61,28 @@ public struct SRGBColor: Hashable, Sendable {
         }
         return (hue, maximum > 0 ? delta / maximum : 0, maximum)
     }
+
+    public init(hue: Double, saturation: Double, lightness: Double) {
+        let chroma = (1 - abs(2 * lightness - 1)) * saturation
+        let sector = (hue - hue.rounded(.down)) * 6
+        let x = chroma * (1 - abs(sector.truncatingRemainder(dividingBy: 2) - 1))
+        let m = lightness - chroma / 2
+        switch Int(sector) {
+        case 0: self.init(red: chroma + m, green: x + m, blue: m)
+        case 1: self.init(red: x + m, green: chroma + m, blue: m)
+        case 2: self.init(red: m, green: chroma + m, blue: x + m)
+        case 3: self.init(red: m, green: x + m, blue: chroma + m)
+        case 4: self.init(red: x + m, green: m, blue: chroma + m)
+        default: self.init(red: chroma + m, green: m, blue: x + m)
+        }
+    }
+
+    /// Hue (0 up to 1), saturation and lightness.
+    public var hsl: (hue: Double, saturation: Double, lightness: Double) {
+        let maximum = max(red, green, blue)
+        let minimum = min(red, green, blue)
+        let lightness = (maximum + minimum) / 2
+        let range = 1 - abs(2 * lightness - 1)
+        return (hsb.hue, range > 0 ? (maximum - minimum) / range : 0, lightness)
+    }
 }

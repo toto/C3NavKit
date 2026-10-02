@@ -31,6 +31,21 @@ struct MarkerStyleTests {
         #expect(contrast >= 7, "contrast \(contrast) for \(groupHex)")
     }
 
+    @Test(arguments: ["#A0F998", "#FAF0C7", "#99CEFF", "#FFB0AF", "#D3ABE3", "#ffddba", "#FFFFFF"])
+    func labelTextIsReadableOnTheDarkMap(groupHex: String) throws {
+        let pin = MarkerStyle.pinColor(fromGroupColor: try #require(SRGBColor(hex: groupHex)))
+        let resolved = Color.Resolved(red: Float(pin.red), green: Float(pin.green), blue: Float(pin.blue))
+        let text = MarkerStyle.readableTextColor(for: resolved, onDarkMap: true)
+
+        func luminance(_ color: Color.Resolved) -> Float {
+            0.2126 * color.linearRed + 0.7152 * color.linearGreen + 0.0722 * color.linearBlue
+        }
+        let floor = TilePalette.dark(try #require(SRGBColor(hex: "#eeeeee")))
+        let darkFloor = Color.Resolved(red: Float(floor.red), green: Float(floor.green), blue: Float(floor.blue))
+        let contrast = (luminance(text) + 0.05) / (luminance(darkFloor) + 0.05)
+        #expect(contrast >= 7, "contrast \(contrast) for \(groupHex)")
+    }
+
     @Test func darkTextColorsStayAsTheyAre() {
         let dark = Color.Resolved(red: 0.05, green: 0.1, blue: 0.2)
         #expect(MarkerStyle.readableTextColor(for: dark) == dark)

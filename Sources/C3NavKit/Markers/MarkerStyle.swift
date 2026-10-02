@@ -11,7 +11,8 @@ import SwiftUI
 ///     ))
 /// ```
 public struct MarkerStyle: Sendable {
-    /// The pin color. The label is drawn in a darker shade of it.
+    /// The pin color. The label is drawn in a darker shade of it, or a lighter one on the
+    /// dark map.
     public var color: @Sendable (MapMarker) -> Color
     /// An SF Symbol name for the pin's icon.
     public var symbolName: @Sendable (MapMarker) -> String
@@ -114,9 +115,27 @@ public struct MarkerStyle: Sendable {
     /// halo.
     static let maximumTextLuminance: Float = 0.05
 
-    /// A pin color darkened, keeping its hue, until it reads well as label text on the map.
-    static func readableTextColor(for color: Color.Resolved) -> Color.Resolved {
+    /// The lowest relative luminance label text may have on the dark map: light enough for
+    /// about 7:1 contrast against its floors, the lightest large areas, even without the
+    /// dark halo.
+    static let minimumTextLuminanceOnDarkMap: Float = 0.5
+
+    /// A pin color darkened, keeping its hue, until it reads well as label text on the
+    /// map; on the dark map, lightened instead.
+    static func readableTextColor(for color: Color.Resolved, onDarkMap: Bool = false) -> Color.Resolved {
         let luminance = 0.2126 * color.linearRed + 0.7152 * color.linearGreen + 0.0722 * color.linearBlue
+        if onDarkMap {
+            guard luminance < minimumTextLuminanceOnDarkMap else { return color }
+            // Mixing with white by this share raises luminance to the minimum.
+            let share = (minimumTextLuminanceOnDarkMap - luminance) / (1 - luminance)
+            return Color.Resolved(
+                colorSpace: .sRGBLinear,
+                red: color.linearRed + (1 - color.linearRed) * share,
+                green: color.linearGreen + (1 - color.linearGreen) * share,
+                blue: color.linearBlue + (1 - color.linearBlue) * share,
+                opacity: color.opacity
+            )
+        }
         guard luminance > maximumTextLuminance else { return color }
         // Scaling linear components scales luminance by the same factor.
         let factor = maximumTextLuminance / luminance

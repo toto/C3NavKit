@@ -14,7 +14,11 @@ struct TileImage: @unchecked Sendable {
 @MainActor
 @Observable
 final class TileStore {
+    /// The images to draw: the tiles as served, or recolored if ``isDark``.
     private(set) var images: [TileCoordinate: TileImage] = [:]
+
+    /// The tiles as served, to recolor from when ``isDark`` changes.
+    @ObservationIgnored private var sources: [TileCoordinate: TileImage] = [:]
 
     /// The map version each tile in memory was confirmed at. `.some(nil)`: while the
     /// version was unknown.
@@ -34,6 +38,18 @@ final class TileStore {
             if mapVersion != oldValue {
                 retryDates = [:]
                 request(lastRequested)
+            }
+        }
+    }
+
+    /// Whether ``images`` are for the dark map. Changing it recolors the tiles in memory;
+    /// each keeps its previous look until that's done.
+    @ObservationIgnored var isDark = false {
+        didSet {
+            if isDark != oldValue {
+                for tile in sources.keys {
+                    restyle(tile)
+                }
             }
         }
     }
@@ -67,7 +83,7 @@ final class TileStore {
             // Show a stored tile right away; done if it's from the current map version.
             if images[tile] == nil, let stored = await loader.stored(tile, mapVersion: version),
                let image = await Self.decode(stored.data) {
-                images[tile] = image
+                show(image, for: tile)
                 if stored.isCurrent {
                     checkedVersions[tile] = version
                     return
@@ -75,7 +91,7 @@ final class TileStore {
             }
             do {
                 if let data = try await loader.refresh(tile, mapVersion: version), let image = await Self.decode(data) {
-                    images[tile] = image
+                    show(image, for: tile)
                 }
                 checkedVersions[tile] = version
                 retryDates[tile] = nil
@@ -86,11 +102,33 @@ final class TileStore {
         }
     }
 
+    private func show(_ source: TileImage, for tile: TileCoordinate) {
+        sources[tile] = source
+        restyle(tile)
+    }
+
+    /// Puts the tile's image for the current ``isDark`` into ``images``.
+    private func restyle(_ tile: TileCoordinate) {
+        guard let source = sources[tile] else { return }
+        guard isDark else {
+            images[tile] = source
+            return
+        }
+        Task {
+            let recolored = await Self.recolor(source)
+            // Unless the tile or the appearance changed in the meantime.
+            if isDark, sources[tile]?.cgImage === source.cgImage {
+                images[tile] = recolored ?? source
+            }
+        }
+    }
+
     // TODO: Prefer evicting tiles far from the current zoom and level.
     private func evict(keeping needed: Set<TileCoordinate>) {
         guard images.count > capacity else { return }
         for tile in images.keys where !needed.contains(tile) {
             images[tile] = nil
+            sources[tile] = nil
             checkedVersions[tile] = nil
             if images.count <= capacity * 3 / 4 { break }
         }
@@ -102,5 +140,10 @@ final class TileStore {
               let image = CGImageSourceCreateImageAtIndex(source, 0, nil)
         else { return nil }
         return TileImage(cgImage: image)
+    }
+
+    @concurrent
+    nonisolated private static func recolor(_ image: TileImage) async -> TileImage? {
+        image.cgImage.recoloredForDarkMap().map(TileImage.init)
     }
 }

@@ -14,14 +14,18 @@ public struct C3NavMapView: View {
     @Bindable private var model: C3NavMapModel
     @State private var gestureStart: MapViewport?
     @Environment(\.displayScale) private var displayScale
+    @Environment(\.c3navMapAppearance) private var appearance
+    @Environment(\.colorScheme) private var interfaceColorScheme
 
     public init(model: C3NavMapModel) {
         self.model = model
     }
 
     public var body: some View {
+        // Light or dark for the map and everything on it.
+        let colorScheme = appearance.colorScheme(in: interfaceColorScheme)
         ZStack {
-            Color.c3navBackground
+            Color.c3navBackground(colorScheme)
 
             switch model.phase {
             case .idle, .loading:
@@ -44,7 +48,7 @@ public struct C3NavMapView: View {
                 }
             case .loaded(let manifest):
                 if let tiles = model.tiles, let levelID = model.selectedLevelID {
-                    mapLayers(manifest: manifest, tiles: tiles, levelID: levelID)
+                    mapLayers(manifest: manifest, tiles: tiles, levelID: levelID, isDark: colorScheme == .dark)
                 }
             }
         }
@@ -72,16 +76,17 @@ public struct C3NavMapView: View {
         .task {
             await model.load()
         }
+        .environment(\.colorScheme, colorScheme)
     }
 
     // MARK: - Tiles and markers
 
-    private func mapLayers(manifest: MapManifest, tiles: TileStore, levelID: Int) -> some View {
+    private func mapLayers(manifest: MapManifest, tiles: TileStore, levelID: Int, isDark: Bool) -> some View {
         // While the model animates the camera, redraw every frame at the viewport of the
         // moment. Gestures go on the container, so dragging works when it starts on a
         // marker too.
         TimelineView(.animation(paused: !model.isAnimating)) { context in
-            mapContent(viewport: model.presentedViewport(at: context.date), manifest: manifest, tiles: tiles, levelID: levelID)
+            mapContent(viewport: model.presentedViewport(at: context.date), manifest: manifest, tiles: tiles, levelID: levelID, isDark: isDark)
         }
         .contentShape(Rectangle())
         .gesture(panAndZoomGesture)
@@ -98,7 +103,7 @@ public struct C3NavMapView: View {
         .scrollWheelNavigation(model: model)
     }
 
-    private func mapContent(viewport: MapViewport, manifest: MapManifest, tiles: TileStore, levelID: Int) -> some View {
+    private func mapContent(viewport: MapViewport, manifest: MapManifest, tiles: TileStore, levelID: Int, isDark: Bool) -> some View {
         let scheme = model.tileScheme
         // Request tiles at the display's pixel density, so they stay sharp on Retina screens.
         func neededTiles(for viewport: MapViewport) -> [TileCoordinate] {
@@ -125,9 +130,15 @@ public struct C3NavMapView: View {
                 MarkerLayer(viewport: viewport, model: model, levelID: levelID, size: model.viewSize)
             }
         }
-        .task(id: requestedTiles) {
+        .task(id: TileRequest(tiles: requestedTiles, isDark: isDark)) {
+            tiles.isDark = isDark
             tiles.request(requestedTiles)
         }
+    }
+
+    private struct TileRequest: Hashable {
+        let tiles: [TileCoordinate]
+        let isDark: Bool
     }
 
     // MARK: - Gestures
@@ -188,11 +199,6 @@ private struct TileCanvas: View, Animatable {
             }
         }
     }
-}
-
-extension Color {
-    /// The grey c3nav tiles use outside of buildings (#dcdcdc).
-    static let c3navBackground = Color(.sRGB, red: 220 / 255, green: 220 / 255, blue: 220 / 255)
 }
 
 #Preview {

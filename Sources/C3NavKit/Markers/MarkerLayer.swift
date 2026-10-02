@@ -67,6 +67,7 @@ struct MarkerView: View {
     /// on selection, then spring to the new ones.
     @State private var iconScale: CGFloat = 1
     @State private var labelOffset: CGSize = .zero
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         let marker = placement.marker
@@ -84,7 +85,7 @@ struct MarkerView: View {
                 MarkerLabel(
                     title: marker.title,
                     font: font.font,
-                    color: marker.style == .label ? Color(white: 0.15) : color,
+                    color: marker.style == .label ? Color(white: colorScheme == .dark ? 0.9 : 0.15) : color,
                     alignment: alignment(for: placement.labelPosition)
                 )
                 .frame(width: labelFrame.width, height: labelFrame.height, alignment: frameAlignment(for: placement.labelPosition))
@@ -163,7 +164,8 @@ struct MarkerIcon: View {
     }
 }
 
-/// Text in a darker shade of the pin color, with a white halo to stay legible on the map.
+/// Text in a darker shade of the pin color, with a white halo to stay legible on the map;
+/// on the dark map, a lighter shade with a dark halo.
 private struct MarkerLabel: View {
     let title: String
     let font: Font
@@ -172,12 +174,14 @@ private struct MarkerLabel: View {
     @Environment(\.self) private var environment
 
     var body: some View {
+        let isDark = environment.colorScheme == .dark
+        let halo = isDark ? Color.c3navBackground(.dark) : .white
         Text(title)
             .font(font)
-            .foregroundStyle(Color(MarkerStyle.readableTextColor(for: color.resolve(in: environment))))
+            .foregroundStyle(Color(MarkerStyle.readableTextColor(for: color.resolve(in: environment), onDarkMap: isDark)))
             .multilineTextAlignment(alignment)
             .lineLimit(MarkerMetrics.maxLabelLines)
-            .shadow(color: .white, radius: 1)
-            .shadow(color: .white, radius: 1)
+            .shadow(color: halo, radius: 1)
+            .shadow(color: halo, radius: 1)
     }
 }
