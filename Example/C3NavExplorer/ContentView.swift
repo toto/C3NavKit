@@ -6,6 +6,7 @@ struct ContentView: View {
     @State private var model = makeModel(for: Instance.default)
     @AppStorage(OfflineSimulation.defaultsKey) private var simulatesOffline = false
     @State private var showsDebugInfo = true
+    @State private var appearance = C3NavMapAppearance.automatic
     @State private var showsSearch = false
     @State private var showsOfflineMap = false
     /// A search result to select once the search sheet is gone.
@@ -14,6 +15,7 @@ struct ContentView: View {
     var body: some View {
         NavigationStack {
             C3NavMapView(model: model)
+                .c3navMapAppearance(appearance)
                 .overlay(alignment: .bottomLeading) {
                     if showsDebugInfo {
                         DebugOverlay(model: model)
@@ -75,6 +77,11 @@ struct ContentView: View {
                                 ForEach(Instance.known) { instance in
                                     Text(instance.name).tag(instance)
                                 }
+                            }
+                            Picker("Map Appearance", selection: $appearance) {
+                                Text("Automatic").tag(C3NavMapAppearance.automatic)
+                                Text("Light").tag(C3NavMapAppearance.light)
+                                Text("Dark").tag(C3NavMapAppearance.dark)
                             }
                             Button("Offline Map…", systemImage: "arrow.down.circle") {
                                 showsOfflineMap = true

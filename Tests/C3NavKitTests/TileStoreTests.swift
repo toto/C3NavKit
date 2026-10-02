@@ -1,4 +1,5 @@
 import C3NavTestSupport
+import CoreGraphics
 import Foundation
 import Testing
 @testable import C3NavCore
@@ -72,5 +73,46 @@ struct TileStoreTests {
         tiles.request([tile])
         try? await Task.sleep(for: .milliseconds(50))
         #expect(server.tileRequests.count == 1)
+    }
+
+    /// The red component of the image's first pixel.
+    private func firstPixel(of image: TileImage?) -> UInt8? {
+        guard let data = image?.cgImage.dataProvider?.data else { return nil }
+        return CFDataGetBytePtr(data)?.pointee
+    }
+
+    @Test func darkAppearanceRecolorsTilesWithoutRequests() async throws {
+        let expected = UInt8((TilePalette.dark(SRGBColor(red: 128 / 255, green: 128 / 255, blue: 128 / 255)).red * 255).rounded())
+        let tiles = makeTileStore(mapVersion: "v1")
+        tiles.isDark = true
+        tiles.request([tile])
+        await waitUntil { tiles.images[tile] != nil }
+        #expect(firstPixel(of: tiles.images[tile]) == expected)
+
+        tiles.isDark = false
+        #expect(firstPixel(of: tiles.images[tile]) == 128)
+
+        tiles.isDark = true
+        await waitUntil { firstPixel(of: tiles.images[tile]) == expected }
+        #expect(firstPixel(of: tiles.images[tile]) == expected)
+        #expect(server.tileRequests.count == 1)
+    }
+
+    @Test func recoloringKeepsSizeAndTransparency() throws {
+        let colorSpace = try #require(CGColorSpace(name: CGColorSpace.sRGB))
+        let context = try #require(CGContext(
+            data: nil, width: 2, height: 1, bitsPerComponent: 8, bytesPerRow: 8,
+            space: colorSpace, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ))
+        context.setFillColor(CGColor(srgbRed: 220 / 255, green: 220 / 255, blue: 220 / 255, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: 1, height: 1))
+        let recolored = try #require(context.makeImage()?.recoloredForDarkMap())
+        let bytes = try #require(recolored.dataProvider?.data.flatMap { CFDataGetBytePtr($0) })
+
+        #expect(recolored.width == 2 && recolored.height == 1)
+        let outdoors = TilePalette.dark(SRGBColor(red: 220 / 255, green: 220 / 255, blue: 220 / 255))
+        #expect(bytes[0] == UInt8((outdoors.red * 255).rounded()))
+        #expect(bytes[3] == 255)
+        #expect(bytes[7] == 0)
     }
 }

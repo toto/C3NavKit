@@ -212,6 +212,18 @@ C3NavMapView(model: model)
     .c3navMarkerStyle(MarkerStyle(color: { $0.groupPriority >= 200 ? .red : MarkerStyle.standardColor(for: $0) }))
 ```
 
+## Dark map
+
+The map is light or dark like the rest of the interface. c3nav instances only render
+light tiles, so the dark map is made on the device: tiles are recolored once after
+loading (outdoors darkest, floors a step lighter, group colors as muted mid-tones), and
+labels turn light. Stored and downloaded tiles stay as served, so both looks work offline.
+
+```swift
+C3NavMapView(model: model)
+    .c3navMapAppearance(.dark)  // or .light; .automatic is the default
+```
+
 ## Camera
 
 Panning feels like a scroll view: drags glide on and slow down, the map rubber-bands at
@@ -317,4 +329,5 @@ model.select(location, insets: EdgeInsets(top: 0, leading: 0, bottom: sheetHeigh
 - [ ] Group search (e.g. all WCs)
 - [ ] Routing (`routing/route/`)
 - [ ] User position (`positioning/locate/`)
-- [ ] Map themes and the coordinate grid
+- [x] Dark map
+- [ ] Server-side map themes and the coordinate grid
