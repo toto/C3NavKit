@@ -66,6 +66,21 @@ struct MarkerLayoutTests {
         #expect(engine.layout([marker], zoom: 2, selectedID: 1, footprint: footprint).map(\.id) == [1])
     }
 
+    @Test func markersAboveMaxZoomAreHiddenUnlessSelected() {
+        let hall = MapMarker(id: 1, levelID: 1, point: .zero, title: "Hall", minZoom: 0, maxZoom: 3)
+        #expect(engine.layout([hall], zoom: 3, footprint: footprint).map(\.id) == [1])
+        #expect(engine.layout([hall], zoom: 3.1, footprint: footprint).isEmpty)
+        #expect(engine.layout([hall], zoom: 3.1, selectedID: 1, footprint: footprint).map(\.id) == [1])
+    }
+
+    @Test func markersPastMaxZoomLeaveTheirRoomToOthers() {
+        // The hall's name sits right on a room, which only shows once the hall's name is gone.
+        let hall = MapMarker(id: 1, levelID: 1, point: .zero, title: "Hall", minZoom: -10, maxZoom: 2)
+        let room = MapMarker(id: 2, levelID: 1, point: .zero, title: "Room", minZoom: 1)
+        #expect(engine.layout([hall, room], zoom: 1.5, footprint: footprint).map(\.id) == [1])
+        #expect(engine.layout([hall, room], zoom: 2.5, footprint: footprint).map(\.id) == [2])
+    }
+
     @Test func selectedMarkerWinsOverEverything() {
         let important = MapMarker(id: 1, levelID: 1, point: .zero, title: "Important", groupPriority: 200, rank: 5)
         let selected = MapMarker(id: 2, levelID: 1, point: MapPoint(x: 1, y: 0), title: "Selected")

@@ -116,12 +116,11 @@ struct MarkerOrderTests {
         let expected = [
             marker(9, minZoom: 5),                      // selected, even though not visible yet
             marker(8, minZoom: 3, rank: 1),             // higher rank
-            marker(7, minZoom: -10),                    // lowest minZoom within range
+            marker(7, minZoom: -10),                    // lowest minZoom
             marker(6, minZoom: 1, groupPriority: 100),  // then group priority…
             marker(5, minZoom: 1, fontSize: 20),        // …then font size…
             marker(2, minZoom: 1),                      // …then id
             marker(3, minZoom: 1),
-            marker(1, minZoom: -10, maxZoom: 2),        // past its max zoom: last
         ]
         let sorted = expected.shuffled().sorted { $0.precedes($1, atZoom: zoom, selectedID: 9) }
         #expect(sorted.map(\.id) == expected.map(\.id))

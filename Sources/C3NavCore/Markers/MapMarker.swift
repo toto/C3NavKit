@@ -22,7 +22,7 @@ public struct MapMarker: Identifiable, Hashable, Sendable {
     public var groupColor: SRGBColor?
     /// Hidden below this zoom.
     public var minZoom: Double
-    /// Above this zoom, the marker only gets room that's left after all others.
+    /// Hidden above this zoom, e.g. a hall's name once its rooms have markers of their own.
     public var maxZoom: Double
     /// c3nav's label font size on the website, which also signals importance.
     public var fontSize: Double
@@ -93,27 +93,27 @@ public struct MapMarker: Identifiable, Hashable, Sendable {
         )
     }
 
-    /// Whether the marker may be shown at `zoom` at all.
+    /// Whether the marker may be shown at `zoom` at all: within ``minZoom`` and
+    /// ``maxZoom``, like labels on the c3nav website.
     public func isVisible(atZoom zoom: Double) -> Bool {
-        zoom >= minZoom
+        zoom >= minZoom && zoom <= maxZoom
     }
 
-    /// Whether this marker claims space before `other` at `zoom`. This is a strict total
-    /// order:
+    /// Whether this marker claims space before `other`. This is a strict total order:
     ///
     /// 1. The selected marker
     /// 2. Higher ``rank``
-    /// 3. Markers within their zoom range, before those past ``maxZoom``
-    /// 4. Lower ``minZoom``: markers shown from further out matter more
-    /// 5. Higher ``groupPriority``
-    /// 6. Larger ``fontSize``
-    /// 7. Lower ``id``, to break ties
+    /// 3. Lower ``minZoom``: markers shown from further out matter more
+    /// 4. Higher ``groupPriority``
+    /// 5. Larger ``fontSize``
+    /// 6. Lower ``id``, to break ties
+    ///
+    /// The order doesn't depend on `zoom`: markers outside their zoom range aren't laid
+    /// out at all (see ``isVisible(atZoom:)``), except for the selected one, which is first.
     public func precedes(_ other: MapMarker, atZoom zoom: Double, selectedID: Int? = nil) -> Bool {
         let isSelected = id == selectedID
         if isSelected != (other.id == selectedID) { return isSelected }
         if rank != other.rank { return rank > other.rank }
-        let isInRange = zoom < maxZoom
-        if isInRange != (zoom < other.maxZoom) { return isInRange }
         if minZoom != other.minZoom { return minZoom < other.minZoom }
         if groupPriority != other.groupPriority { return groupPriority > other.groupPriority }
         if fontSize != other.fontSize { return fontSize > other.fontSize }
