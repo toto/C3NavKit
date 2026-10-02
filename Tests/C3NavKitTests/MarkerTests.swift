@@ -116,12 +116,13 @@ struct MapModelMarkerTests {
         #expect(model.markers(onLevel: 1).first?.rank == 1)
     }
 
-    @Test func placementsRespectMinZoomAndSelection() {
+    @Test func placementsRespectZoomRangesAndSelection() {
         let model = C3NavMapModel(instance: URL(string: "https://example.com")!)
         model.apply(catalog)
-        // The gate only shows from zoom 2.6; "Hall H" is a label shown from far out.
+        // The gate only shows from zoom 2.6; "Hall H" is a label shown from far out, up to zoom 1.8.
         #expect(model.markerPlacements(onLevel: 1, atZoom: 1).map(\.id) == [6])
-        #expect(Set(model.markerPlacements(onLevel: 1, atZoom: 3).map(\.id)) == [6, 631])
+        #expect(model.markerPlacements(onLevel: 1, atZoom: 2).isEmpty)
+        #expect(model.markerPlacements(onLevel: 1, atZoom: 3).map(\.id) == [631])
 
         model.selectedLocationID = 631
         #expect(model.markerPlacements(onLevel: 1, atZoom: 1).first?.id == 631)
