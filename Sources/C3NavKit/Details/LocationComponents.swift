@@ -17,6 +17,22 @@ public struct C3NavLocationIcon: View {
         self.init(marker: model.marker(for: location), size: size)
     }
 
+    /// The icon of a group, e.g. for a list of categories to filter by.
+    public init(group: LocationGroup, size: CGFloat = 32) {
+        self.init(
+            marker: MapMarker(
+                id: group.id,
+                levelID: 0,
+                point: .zero,
+                title: group.title,
+                icon: group.icon,
+                groupColor: group.color,
+                groupPriority: group.priority
+            ),
+            size: size
+        )
+    }
+
     public var body: some View {
         if let marker {
             MarkerIcon(symbolName: style.symbolName(marker), color: style.color(marker), diameter: size)

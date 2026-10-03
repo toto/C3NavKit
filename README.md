@@ -28,7 +28,7 @@ In Xcode: *File ▸ Add Package Dependencies…*, enter this repository's URL, a
 ```
 
 `import C3NavKit` gives you everything. Use the **C3NavCore** product instead where you
-don't need UI (models, API client, store, search, marker layout).
+don't need UI (models, API client, store, search, categories, marker layout).
 
 Requires iOS, macOS or visionOS 26.
 
@@ -289,6 +289,51 @@ model.select(results[0])
 model.select(location, insets: EdgeInsets(top: 0, leading: 0, bottom: sheetHeight, trailing: 0))
 ```
 
+## Categories
+
+c3nav sorts locations into groups like "WC", "Bar" or "Assembly". They work as
+categories: search for them, show only some, or hide some.
+
+```swift
+// Offer categories next to location results; without a query, list them all.
+let groups = query.isEmpty ? model.filterGroups : model.searchGroups(query)
+
+// "All WCs": show only that group and move the map to its locations.
+model.show(group)
+
+// Or set the filter yourself.
+model.locationFilter = .only(group)          // just these, also ones c3nav doesn't label
+model.locationFilter = .hiding(assemblies)   // everything else
+model.locationFilter = .all
+
+// A toggle per category.
+Toggle(group.title, isOn: Binding {
+    model.locationFilter.shows(group)
+} set: {
+    model.locationFilter = model.locationFilter.setting(group, shown: $0)
+})
+```
+
+`model.filterGroups` are the instance's searchable groups that have locations on the map,
+general groups first, most important first. Each event's editors make their own groups
+(39C3 has 26 of these, down to security cameras), so to offer a short list, pick by slug:
+
+```swift
+let slugs = ["helpdesk", "lecture-hall", "assembly", "self-organized-sessions", "project",
+             "catering", "bar", "wc", "wc-barrierfree"]
+let categories = slugs.compactMap { model.locations?.group(slug: $0) }
+```
+
+`model.locations(in:)` lists a group's locations on all levels, and
+`C3NavLocationIcon(group:)` is its icon, like its locations' pins.
+
+- **Only:** every location in any of the groups gets a pin, from any zoom, including
+  ones c3nav doesn't label (most WCs) or your marker provider leaves out.
+- **Hiding:** a location in several groups stays until all of them are hidden (hiding
+  "WC for Men" keeps WCs that are also for all genders). Locations in no category, like
+  hall names, are never hidden.
+- The selected location is always shown.
+
 ## Layout
 
 | Path | What |
@@ -343,7 +388,7 @@ model.select(location, insets: EdgeInsets(top: 0, leading: 0, bottom: sheetHeigh
 - [x] Offline download, continuing in the background on iOS
 - [x] Location search across levels, select to fly there
 - [x] Location details and building blocks for detail views
-- [ ] Group search (e.g. all WCs)
+- [x] Group search (e.g. all WCs), show or hide categories
 - [ ] Routing (`routing/route/`)
 - [ ] User position (`positioning/locate/`)
 - [x] Dark map

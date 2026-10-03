@@ -11,6 +11,8 @@ struct ContentView: View {
     @State private var showsOfflineMap = false
     /// A search result to select once the search sheet is gone.
     @State private var pendingSelection: Location?
+    /// A category picked in search, to show once the search sheet is gone.
+    @State private var pendingGroup: LocationGroup?
 
     var body: some View {
         NavigationStack {
@@ -22,6 +24,10 @@ struct ContentView: View {
                         DebugOverlay(model: model)
                             .padding()
                     }
+                }
+                .overlay(alignment: .bottom) {
+                    FilterBanner(model: model)
+                        .padding(.bottom, 8)
                 }
                 // Search in a sheet, so the keyboard never moves or covers the map.
                 .sheet(isPresented: $showsOfflineMap) {
@@ -40,6 +46,9 @@ struct ContentView: View {
                 .sheet(isPresented: $showsSearch, onDismiss: selectPendingSearchResult) {
                     LocationSearchSheet(model: model, instanceName: instance.name) { location in
                         pendingSelection = location
+                        showsSearch = false
+                    } showGroup: { group in
+                        pendingGroup = group
                         showsSearch = false
                     }
                 }
@@ -103,6 +112,7 @@ struct ContentView: View {
                                 }
                                 Toggle("Grid", systemImage: "squareshape.split.3x3", isOn: $model.showsGrid)
                             }
+                            CategoryMenu(model: model)
                             Toggle("Scale", systemImage: "ruler", isOn: $model.showsScale)
                             Toggle("Markers", systemImage: "mappin.and.ellipse", isOn: $model.showsMarkers)
                             Toggle("Marker Frames", systemImage: "rectangle.dashed", isOn: $model.showsMarkerFrames)
@@ -159,6 +169,11 @@ extension ContentView {
     }
 
     private func selectPendingSearchResult() {
+        if let group = pendingGroup {
+            pendingGroup = nil
+            model.selectedLocationID = nil
+            model.show(group)
+        }
         guard let location = pendingSelection else { return }
         pendingSelection = nil
         model.select(location)
@@ -186,27 +201,49 @@ struct Instance: Identifiable, Hashable {
     static let `default` = known[0]
 }
 
-/// Finds locations on all levels; picking one selects it and moves the map there.
+/// Finds locations and categories on all levels. Picking a location selects it and moves
+/// the map there; picking a category shows only its locations. Without a query, it lists
+/// all categories.
 private struct LocationSearchSheet: View {
     let model: C3NavMapModel
     let instanceName: String
     let select: (Location) -> Void
+    let showGroup: (LocationGroup) -> Void
     @State private var query = ""
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NavigationStack {
             let results = model.searchLocations(query, limit: 50)
-            List(results) { location in
-                Button {
-                    select(location)
-                } label: {
-                    SearchResultRow(location: location, model: model)
+            let groups = query.isEmpty ? model.filterGroups : model.searchGroups(query, limit: 5)
+            List {
+                if !groups.isEmpty {
+                    Section("Categories") {
+                        ForEach(groups) { group in
+                            Button {
+                                showGroup(group)
+                            } label: {
+                                GroupRow(group: group, count: model.locations(in: group).count)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
                 }
-                .buttonStyle(.plain)
+                if !results.isEmpty {
+                    Section("Locations") {
+                        ForEach(results) { location in
+                            Button {
+                                select(location)
+                            } label: {
+                                SearchResultRow(location: location, model: model)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
             }
             .overlay {
-                if !query.isEmpty && results.isEmpty {
+                if !query.isEmpty && results.isEmpty && groups.isEmpty {
                     ContentUnavailableView.search(text: query)
                 }
             }
@@ -242,6 +279,86 @@ private struct SearchResultRow: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
+        }
+    }
+}
+
+/// A category with the icon its locations' pins have, and how many locations it has.
+private struct GroupRow: View {
+    let group: LocationGroup
+    let count: Int
+
+    var body: some View {
+        HStack(spacing: 12) {
+            C3NavLocationIcon(group: group, size: 30)
+            Text(group.title)
+            Spacer()
+            Text(count, format: .number)
+                .foregroundStyle(.secondary)
+                .monospacedDigit()
+        }
+        .contentShape(.rect)
+    }
+}
+
+/// Hides and shows categories of locations on the map.
+private struct CategoryMenu: View {
+    let model: C3NavMapModel
+
+    var body: some View {
+        Menu("Categories", systemImage: "line.3.horizontal.decrease.circle") {
+            Button("Show All") {
+                model.locationFilter = .all
+            }
+            .disabled(model.locationFilter == .all)
+            Divider()
+            ForEach(model.filterGroups) { group in
+                Toggle(group.title, isOn: Binding {
+                    model.locationFilter.shows(group)
+                } set: { isShown in
+                    model.locationFilter = model.locationFilter.setting(group, shown: isShown)
+                })
+            }
+        }
+        #if !os(macOS)
+        // Stays open, to switch several categories at once.
+        .menuActionDismissBehavior(.disabled)
+        #endif
+    }
+}
+
+/// Says which categories are shown or hidden, with a button to show everything again.
+private struct FilterBanner: View {
+    let model: C3NavMapModel
+
+    var body: some View {
+        if let text {
+            Button {
+                model.locationFilter = .all
+            } label: {
+                Label(text, systemImage: "xmark.circle.fill")
+                    .font(.subheadline.weight(.medium))
+                    .lineLimit(1)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 7)
+            }
+            .buttonStyle(.plain)
+            .glassEffect(.regular.interactive(), in: .capsule)
+            .padding(.horizontal)
+        }
+    }
+
+    private var text: String? {
+        switch model.locationFilter {
+        case .all:
+            return nil
+        case .only(let groupIDs):
+            let titles = model.filterGroups.filter { groupIDs.contains($0.id) }.map(\.title)
+            return titles.isEmpty ? "Showing nothing" : "Only \(titles.formatted(.list(type: .and)))"
+        case .hiding(let groupIDs):
+            return groupIDs.count == 1
+                ? "Hiding \(model.filterGroups.first { groupIDs.contains($0.id) }?.title ?? "1 category")"
+                : "Hiding \(groupIDs.count) categories"
         }
     }
 }

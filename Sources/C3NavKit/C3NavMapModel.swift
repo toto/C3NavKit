@@ -60,6 +60,20 @@ public final class C3NavMapModel {
     /// selects it; tapping the map elsewhere clears the selection.
     public var selectedLocationID: Int?
     public var showsMarkers = true
+    /// Which categories of locations get markers: all, only some groups ("just the WCs")
+    /// or all but some ("no assemblies"). See ``filterGroups`` for the groups to offer and
+    /// ``show(_:animated:)`` to also move the map to a group.
+    ///
+    /// With ``LocationFilter/only(groupIDs:)``, every location of the groups gets a
+    /// marker at any zoom, also ones c3nav doesn't label or the marker provider leaves
+    /// out. The selected location is always shown, whatever the filter.
+    public var locationFilter = LocationFilter.all {
+        didSet {
+            if locationFilter != oldValue {
+                updateMarkers()
+            }
+        }
+    }
     /// Outlines the space each marker reserves, for debugging the layout.
     public var showsMarkerFrames = false
     /// Shows the coordinate grid's lines, column letters and row numbers, if the instance
@@ -262,13 +276,36 @@ public final class C3NavMapModel {
     /// Starts showing markers for the catalog's locations.
     func apply(_ catalog: LocationCatalog) {
         locations = catalog
-        markersByLevel = Dictionary(grouping: catalog.locations.compactMap { makeMarker($0, catalog) }, by: \.levelID)
-        placementCache = [:]
-        footprintCache = [:]
+        updateMarkers()
         // The venue is known now, which narrows where the map can be panned.
         if viewportAnimation == nil {
             viewport = constrained(viewport)
         }
+    }
+
+    /// Makes the markers for the locations ``locationFilter`` lets through.
+    private func updateMarkers() {
+        placementCache = [:]
+        footprintCache = [:]
+        guard let catalog = locations else { return }
+        let filter = locationFilter
+        var showsUnlabelled = false
+        if case .only = filter {
+            showsUnlabelled = true
+        }
+        let markers = catalog.locations.compactMap { location -> MapMarker? in
+            guard filter.includes(location, in: catalog) else { return nil }
+            guard showsUnlabelled else { return makeMarker(location, catalog) }
+            // Asked for by category: shown from any distance, labelled by c3nav or not.
+            var marker = makeMarker(location, catalog) ?? MapMarker(anyLocation: location, catalog: catalog)
+            marker?.minZoom = -10
+            marker?.maxZoom = 10
+            if marker?.style == .label {
+                marker?.style = .pin
+            }
+            return marker
+        }
+        markersByLevel = Dictionary(grouping: markers, by: \.levelID)
     }
 
     /// Starts showing a loaded manifest, or an updated one.
@@ -298,6 +335,50 @@ public final class C3NavMapModel {
     /// ``locations`` are loaded. See ``LocationCatalog/search(_:limit:)``.
     public func searchLocations(_ query: String, limit: Int = 50) -> [Location] {
         locations?.search(query, limit: limit) ?? []
+    }
+
+    // MARK: Groups
+
+    /// The categories to offer for ``locationFilter``, e.g. as toggles or chips: the
+    /// instance's searchable groups that have locations on the map. Empty until
+    /// ``locations`` are loaded. See ``LocationCatalog/filterGroups``.
+    public var filterGroups: [LocationGroup] {
+        locations?.filterGroups ?? []
+    }
+
+    /// Finds groups like "WC" or "Bar", to offer next to ``searchLocations(_:limit:)``'s
+    /// results; pass one to ``show(_:animated:)``. See ``LocationCatalog/searchGroups(_:limit:)``.
+    public func searchGroups(_ query: String, limit: Int = 10) -> [LocationGroup] {
+        locations?.searchGroups(query, limit: limit) ?? []
+    }
+
+    /// The group's locations on the map, on all levels, e.g. for a list. Includes
+    /// locations that have no marker of their own.
+    public func locations(in group: LocationGroup) -> [Location] {
+        locations?.locations(in: group) ?? []
+    }
+
+    /// Shows only a group's locations (see ``locationFilter``) and moves the map to frame
+    /// them: the ones on the current level, or, if it has none, on the level with the most.
+    /// Set ``locationFilter`` back to `.all` to show everything again.
+    public func show(_ group: LocationGroup, animated: Bool = true) {
+        locationFilter = .only(group)
+        let points = locations(in: group).compactMap(\.point)
+        let countsByLevel = Dictionary(points.map { ($0.levelID, 1) }, uniquingKeysWith: +)
+        let currentLevelID = selectedLevelID.flatMap { countsByLevel[$0] == nil ? nil : $0 }
+        guard let levelID = currentLevelID
+            ?? countsByLevel.max(by: { $0.value != $1.value ? $0.value < $1.value : $0.key > $1.key })?.key
+        else { return }
+        selectedLevelID = levelID
+
+        let bounds = points.filter { $0.levelID == levelID }.reduce(nil) { bounds, point -> MapRect? in
+            let rect = MapRect(min: point.point, max: point.point)
+            return bounds.map { $0.union(rect) } ?? rect
+        }
+        guard let bounds, viewSize.width > 0, viewSize.height > 0 else { return }
+        // Room for the pins and labels around the outermost points; a lone location is
+        // shown like a selected one.
+        setViewport(viewport(fitting: bounds, padding: 60, maximumZoom: 3.5, avoidingControls: true), animated: animated)
     }
 
     /// Selects a location, switches to its level and moves the map to it.
@@ -650,17 +731,33 @@ public final class C3NavMapModel {
     /// that isn't covered by ``contentInsets`` or the safe area.
     public func show(_ cell: MapSettings.Grid.Cell, animated: Bool = true) {
         guard viewSize.width > 0, viewSize.height > 0 else { return }
-        let insets = coveredInsets
+        setViewport(viewport(fitting: cell.bounds, padding: 32), animated: animated)
+    }
+
+    /// The viewport fitting `rect` into the part of the view that isn't covered by
+    /// ``contentInsets`` or the safe area (or, if asked, the map's controls), as far as
+    /// the zoom limits allow.
+    private func viewport(fitting rect: MapRect, padding: Double, maximumZoom: Double = .infinity, avoidingControls: Bool = false) -> MapViewport {
+        var insets = coveredInsets
+        if avoidingControls {
+            let framing = framingInsets
+            insets = EdgeInsets(
+                top: max(insets.top, framing.top),
+                leading: max(insets.leading, framing.leading),
+                bottom: max(insets.bottom, framing.bottom),
+                trailing: max(insets.trailing, framing.trailing)
+            )
+        }
         let visibleSize = CGSize(
             width: max(viewSize.width - insets.leading - insets.trailing, 1),
             height: max(viewSize.height - insets.top - insets.bottom, 1)
         )
-        var target = MapViewport.fitting(cell.bounds, in: visibleSize, padding: 32)
-        target.zoom = clampedZoom(target.zoom)
+        var target = MapViewport.fitting(rect, in: visibleSize, padding: padding)
+        target.zoom = clampedZoom(min(target.zoom, maximumZoom))
         let scale = target.pointsPerMeter
         target.center.x -= (insets.leading - insets.trailing) / 2 / scale
         target.center.y += (insets.top - insets.bottom) / 2 / scale
-        setViewport(target, animated: animated)
+        return target
     }
 
     /// Moves the map, keeping the zoom between ``minimumZoom`` and the upper end of
