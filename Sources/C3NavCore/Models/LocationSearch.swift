@@ -22,18 +22,40 @@ extension LocationCatalog {
             .compactMap { entry in entry.rank(for: queryWords).map { (entry, $0) } }
             .sorted { $0.1 < $1.1 }
             .prefix(limit)
-            .map { locations[$0.0.locationIndex] }
+            .map { locations[$0.0.index] }
+    }
+
+    /// Finds groups, e.g. "WC" or "Bar", to show all their locations at once (see
+    /// ``LocationFilter``). Searches ``filterGroups`` by title, subtitle, slug and
+    /// ``LocationGroup/searchTerms``, matching and ranking like ``search(_:limit:)``.
+    public func searchGroups(_ query: String, limit: Int = 10) -> [LocationGroup] {
+        let queryWords = LocationSearchIndex.words(in: query)
+        guard !queryWords.isEmpty else { return [] }
+
+        return groupSearchIndex.entries
+            .compactMap { entry in entry.rank(for: queryWords).map { (entry, $0) } }
+            .sorted { $0.1 < $1.1 }
+            .prefix(limit)
+            .map { filterGroups[$0.0.index] }
     }
 }
 
-/// Normalized search text for each searchable location, built once per catalog.
+/// Normalized search text for each searchable location (or group), built once per catalog.
 struct LocationSearchIndex: Sendable {
     struct Entry: Sendable {
-        let locationIndex: Int
+        /// The position of the location or group in the array the index was built from.
+        let index: Int
         let titleWords: [String]
         let titleLength: Int
         /// All searchable words, separated and surrounded by single spaces.
         let text: String
+
+        init(index: Int, title: String, more: [String]) {
+            self.index = index
+            titleWords = LocationSearchIndex.words(in: title)
+            titleLength = title.count
+            text = " " + (titleWords + more.flatMap(LocationSearchIndex.words(in:))).joined(separator: " ") + " "
+        }
 
         /// `nil` if the location doesn't match.
         func rank(for queryWords: [String]) -> Rank? {
@@ -62,7 +84,7 @@ struct LocationSearchIndex: Sendable {
                 wholeWords: wholeWords,
                 wordStarts: wordStarts,
                 titleLength: titleLength,
-                locationIndex: locationIndex
+                index: index
             )
         }
     }
@@ -73,14 +95,14 @@ struct LocationSearchIndex: Sendable {
         let wholeWords: Int
         let wordStarts: Int
         let titleLength: Int
-        let locationIndex: Int
+        let index: Int
 
         static func < (lhs: Rank, rhs: Rank) -> Bool {
             if lhs.leadingTitleWords != rhs.leadingTitleWords { return lhs.leadingTitleWords > rhs.leadingTitleWords }
             if lhs.wholeWords != rhs.wholeWords { return lhs.wholeWords > rhs.wholeWords }
             if lhs.wordStarts != rhs.wordStarts { return lhs.wordStarts > rhs.wordStarts }
             if lhs.titleLength != rhs.titleLength { return lhs.titleLength < rhs.titleLength }
-            return lhs.locationIndex < rhs.locationIndex
+            return lhs.index < rhs.index
         }
     }
 
@@ -89,14 +111,13 @@ struct LocationSearchIndex: Sendable {
     init(locations: [Location]) {
         entries = locations.enumerated().compactMap { index, location in
             guard location.canSearch, location.point != nil else { return nil }
-            let titleWords = Self.words(in: location.title)
-            let allWords = titleWords + Self.words(in: location.subtitle) + Self.words(in: location.slug) + Self.words(in: location.searchTerms)
-            return Entry(
-                locationIndex: index,
-                titleWords: titleWords,
-                titleLength: location.title.count,
-                text: " " + allWords.joined(separator: " ") + " "
-            )
+            return Entry(index: index, title: location.title, more: [location.subtitle, location.slug, location.searchTerms])
+        }
+    }
+
+    init(groups: [LocationGroup]) {
+        entries = groups.enumerated().map { index, group in
+            Entry(index: index, title: group.title, more: [group.subtitle, group.slug, group.searchTerms])
         }
     }
 
