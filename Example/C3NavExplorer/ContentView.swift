@@ -119,6 +119,8 @@ struct ContentView: View {
                                 Toggle("Grid", systemImage: "squareshape.split.3x3", isOn: $model.showsGrid)
                             }
                             CategoryMenu(model: model)
+                            Toggle("Favorites Only", systemImage: "star", isOn: showsFavoritesOnly)
+                                .disabled(favorites.ids.isEmpty && !showsFavoritesOnly.wrappedValue)
                             Toggle("Scale", systemImage: "ruler", isOn: $model.showsScale)
                             Toggle("Markers", systemImage: "mappin.and.ellipse", isOn: $model.showsMarkers)
                             Toggle("Marker Frames", systemImage: "rectangle.dashed", isOn: $model.showsMarkerFrames)
@@ -133,8 +135,12 @@ struct ContentView: View {
             favorites = Favorites(instance: instance.url)
             model.favoriteLocationIDs = favorites.ids
         }
-        .onChange(of: favorites.ids, initial: true) {
-            model.favoriteLocationIDs = favorites.ids
+        .onChange(of: favorites.ids, initial: true) { oldIDs, newIDs in
+            model.favoriteLocationIDs = newIDs
+            // Keep showing only favorites as they change.
+            if model.locationFilter == .only(locationIDs: oldIDs) {
+                model.locationFilter = .only(locationIDs: newIDs)
+            }
         }
         .onChange(of: simulatesOffline) {
             Task { await model.load() }
@@ -143,6 +149,15 @@ struct ContentView: View {
 }
 
 extension ContentView {
+    /// Whether the map shows only the favorites, without moving it like "Show on Map".
+    private var showsFavoritesOnly: Binding<Bool> {
+        Binding {
+            model.locationFilter == .only(locationIDs: favorites.ids)
+        } set: { isOn in
+            model.locationFilter = isOn ? .only(locationIDs: favorites.ids) : .all
+        }
+    }
+
     /// Shown while a location is selected and no other sheet is up; closing deselects.
     private var showsDetails: Binding<Bool> {
         Binding {
