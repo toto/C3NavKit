@@ -13,6 +13,7 @@ public final class FakeC3NavServer: Sendable {
     public struct Response: Sendable {
         public var body: Data
         public var etag: String
+        public var status = 200
     }
 
     private struct State {
@@ -21,6 +22,7 @@ public final class FakeC3NavServer: Sendable {
         var tiles: [String: Response] = [:]
         var defaultTile = Response(body: Fixtures.png(gray: 128), etag: "\"tile-1\"")
         var requests: [URLRequest] = []
+        var requestBodies: [Data?] = []
     }
 
     public let baseURL: URL
@@ -61,6 +63,21 @@ public final class FakeC3NavServer: Sendable {
         state.withLock { $0.responses[path] = Response(body: Data(json.utf8), etag: etag) }
     }
 
+    /// Replaces the response for an API path with a body and status, e.g. a route or an
+    /// HTTP 422 error.
+    public func setResponse(_ body: Data, status: Int = 200, for path: String) {
+        state.withLock { $0.responses[path] = Response(body: body, etag: "\"\(UUID().uuidString)\"", status: status) }
+    }
+
+    /// The JSON bodies of POST requests to an API path, oldest first.
+    public func postedBodies(to path: String) -> [Data] {
+        state.withLock { state in
+            zip(state.requests, state.requestBodies).compactMap { request, body in
+                request.httpMethod == "POST" && request.url!.path() == "/api/v2/\(path)" ? body : nil
+            }
+        }
+    }
+
     /// Replaces the image for a tile path, e.g. `/map/1/0/0/-1.png`.
     public func setTile(_ data: Data, etag: String, for path: String) {
         state.withLock { $0.tiles[path] = Response(body: data, etag: etag) }
@@ -82,8 +99,10 @@ public final class FakeC3NavServer: Sendable {
     }
 
     fileprivate func respond(to request: URLRequest) throws -> (status: Int, headers: [String: String], body: Data) {
-        try state.withLock { state in
+        let body = request.httpBody ?? request.httpBodyStream.map(Self.read)
+        return try state.withLock { state in
             state.requests.append(request)
+            state.requestBodies.append(body)
             guard !state.isOffline else { throw URLError(.notConnectedToInternet) }
             let urlPath = request.url!.path()
             let response: Response
@@ -97,8 +116,22 @@ public final class FakeC3NavServer: Sendable {
             if request.value(forHTTPHeaderField: "If-None-Match") == response.etag {
                 return (304, ["ETag": response.etag], Data())
             }
-            return (200, ["ETag": response.etag, "Content-Type": "application/json"], response.body)
+            return (response.status, ["ETag": response.etag, "Content-Type": "application/json"], response.body)
         }
+    }
+
+    // URLSession hands request bodies to protocols as streams.
+    private static func read(_ stream: InputStream) -> Data {
+        stream.open()
+        defer { stream.close() }
+        var data = Data()
+        var buffer = [UInt8](repeating: 0, count: 4096)
+        while stream.hasBytesAvailable {
+            let count = stream.read(&buffer, maxLength: buffer.count)
+            guard count > 0 else { break }
+            data.append(buffer, count: count)
+        }
+        return data
     }
 }
 
@@ -135,6 +168,27 @@ final class FakeURLProtocol: URLProtocol {
 
 /// Small but realistic API responses.
 public enum Fixtures {
+    /// A response recorded from 39C3, e.g. `route-multilevel`; see `Tests/C3NavTestSupport/Routing`.
+    ///
+    /// - `route-multilevel`: Main Elevator 2 (95, Level 0) to Main Elevator 1 (116, Level 3)
+    /// - `route-avoid-stairs`: the same with stairs avoided and the shortest mode
+    /// - `route-short`: Phone Helpdesk (646) to Hackertours Desk (813), on one level
+    /// - `route-custom-origin`: from `c:0:191.53:164.01` to 116
+    /// - `route-same-endpoints`: from 95 to 95
+    /// - `route-not-found`: a made-up "no route" response
+    /// - `waytypes`, `levels`: the instance's way types and levels
+    public static func recorded(_ name: String) -> Data {
+        let url = Bundle.module.url(forResource: name, withExtension: "json", subdirectory: "Routing")!
+        return try! Data(contentsOf: url)
+    }
+
+    /// The 39C3 levels, including intermediate ones.
+    public static var levels39C3: [Level] {
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        return try! decoder.decode([Level].self, from: recorded("levels"))
+    }
+
     /// The details of "Gate H2" (ID 631) on 39C3, geometry left out.
     public static let poiDetails = #"{"id": 631, "level": 1, "space": null, "external_url": null, "display": [["Type", "Point of Interest"], ["ID", "631"], ["Slug", "gate-h2"], ["Space", {"id": 500, "slug": "outside-north", "title": "Outside North", "can_search": true}], ["Point Groups", [{"id": 786, "slug": "gate", "title": "Gate", "can_search": true}]], ["Grid Square", "B8"], ["Title (English)", "Gate H2: Delivery West/Hall H"], ["Title (German)", "Tor H2: Anlieferung West/Halle H"], ["Access Restriction", null], ["searchable", "Yes"], ["can describe", "Yes"], ["icon", "door_front"]], "geometry": null, "editor_url": null}"#
 

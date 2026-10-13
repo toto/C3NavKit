@@ -1,0 +1,1 @@
+{"request": {"origin": 95, "destination": 116, "options_override": null}, "options": {"mode": "fastest", "walk_speed": "default", "restrictions": "normal", "way_types": {"1": "allow", "36": "avoid", "2": "allow", "3": "avoid", "37": "allow"}}, "error": "No route could be found."}

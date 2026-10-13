@@ -59,6 +59,65 @@ public struct C3NavClient: Sendable {
         return try await get(Path.updates, as: Updates.self).lastMapUpdate
     }
 
+    /// The kinds of ways with their own routing rules, e.g. stairs or elevators.
+    public func wayTypes() async throws -> [WayType] {
+        try await get(Path.wayTypes)
+    }
+
+    /// Asks c3nav for a route.
+    ///
+    /// - Parameter levels: The instance's levels, to show intermediate levels on the level
+    ///   they're on top of; see ``MapManifest/levels``.
+    /// - Throws: ``C3NavError/httpStatus(_:body:)`` with status 422 for endpoints or
+    ///   options c3nav doesn't accept.
+    public func route(
+        from origin: RouteEndpoint,
+        to destination: RouteEndpoint,
+        options: RouteOptions = RouteOptions(),
+        levels: [Level] = [],
+        mapVersion: String? = nil
+    ) async throws -> RouteResult {
+        let data = try await post(Path.route, body: RouteRequest(origin: origin.wireID, destination: destination.wireID, optionsOverride: RouteRequest.Options(options)))
+        return try Self.routeResult(from: data, origin: origin, destination: destination, levels: levels, mapVersion: mapVersion, computedAt: .now)
+    }
+
+    static func routeResult(from data: Data, origin: RouteEndpoint, destination: RouteEndpoint, levels: [Level], mapVersion: String?, computedAt: Date) throws -> RouteResult {
+        let response = try decode(RouteResponse.self, from: data, path: Path.route)
+        guard let result = response.result else {
+            return .notFound(reason: response.error ?? String(localized: "No route was found.", bundle: .module))
+        }
+        return .found(Route(
+            response: result,
+            options: response.options ?? RouteOptions(),
+            reportIssueURL: response.reportIssueUrl.flatMap { URL(string: $0) },
+            origin: origin,
+            destination: destination,
+            levels: levels,
+            mapVersion: mapVersion,
+            computedAt: computedAt
+        ))
+    }
+
+    struct RouteRequest: Encodable {
+        let origin: RouteEndpoint.WireID
+        let destination: RouteEndpoint.WireID
+        let optionsOverride: Options
+
+        struct Options: Encodable {
+            let mode: RouteOptions.Mode
+            let walkSpeed: RouteOptions.WalkSpeed
+            // Access restrictions only matter for signed-in users.
+            let restrictions = "normal"
+            let wayTypes: [String: WayTypePreference]
+
+            init(_ options: RouteOptions) {
+                mode = options.mode
+                walkSpeed = options.walkSpeed
+                wayTypes = Dictionary(uniqueKeysWithValues: options.wayTypes.map { (String($0.key), $0.value) })
+            }
+        }
+    }
+
     // MARK: - Plumbing
 
     /// API paths, relative to `/api/v2/`.
@@ -68,6 +127,8 @@ public struct C3NavClient: Sendable {
         public static let levels = "mapdata/levels/"
         public static let locations = "map/locations/full/"
         public static let updates = "updates/fetch/"
+        public static let wayTypes = "mapdata/waytypes/"
+        public static let route = "routing/route/"
 
         public static func details(_ locationID: Int) -> String {
             "map/locations/\(locationID)/display/"
@@ -94,6 +155,24 @@ public struct C3NavClient: Sendable {
         request.setValue(apiKey, forHTTPHeaderField: "X-API-Key")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         return try await perform(request, ifNoneMatch: etag)
+    }
+
+    /// Performs a POST request with a JSON body against `/api/v2/<path>` and returns the
+    /// response body.
+    public func post(_ path: String, body: some Encodable) async throws -> Data {
+        var request = URLRequest(url: url(for: path))
+        request.httpMethod = "POST"
+        request.setValue(apiKey, forHTTPHeaderField: "X-API-Key")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        let encoder = JSONEncoder()
+        encoder.keyEncodingStrategy = .convertToSnakeCase
+        encoder.outputFormatting = .sortedKeys
+        request.httpBody = try encoder.encode(body)
+        guard let fetched = try await perform(request, ifNoneMatch: nil) else {
+            throw C3NavError.invalidResponse
+        }
+        return fetched.data
     }
 
     /// Fetches a tile image. With an `etag` from an earlier response, returns `nil` if the

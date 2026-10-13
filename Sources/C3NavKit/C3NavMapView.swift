@@ -64,7 +64,7 @@ public struct C3NavMapView: View {
         // Controls stay inside the safe area.
         .overlay(alignment: .topTrailing) {
             if let manifest = model.manifest {
-                LevelPicker(levels: manifest.selectableLevels, selection: $model.selectedLevelID) {
+                LevelPicker(levels: manifest.selectableLevels, selection: $model.selectedLevelID, highlights: model.routeLevelHighlights) {
                     model.showVenue()
                 }
                     .padding()
@@ -103,6 +103,13 @@ public struct C3NavMapView: View {
         }
         .onTapGesture {
             model.selectedLocationID = nil
+            model.droppedPin = nil
+        }
+        .onLongPress(isEnabled: model.allowsDroppingPins) { location in
+            model.dropPin(at: location)
+        }
+        .secondaryClick(isEnabled: model.allowsDroppingPins) { location in
+            model.dropPin(at: location)
         }
         .scrollWheelNavigation(model: model)
     }
@@ -133,10 +140,18 @@ public struct C3NavMapView: View {
             if model.showsGrid, let grid = manifest.settings.grid {
                 GridLayer(viewport: viewport, grid: grid, insets: model.coveredInsets)
             }
+            if let directions = model.directions, let route = directions.route {
+                RouteLine(viewport: viewport, route: route, currentStep: directions.currentStep, levelID: levelID)
+            }
             if model.showsMarkers {
                 // Placed in the size the tiles are drawn at, so the two always line up.
                 GeometryReader { proxy in
                     MarkerLayer(viewport: viewport, model: model, levelID: levelID, size: proxy.size)
+                }
+            }
+            if model.directions?.route != nil || model.droppedPin != nil {
+                GeometryReader { proxy in
+                    RouteAnnotations(viewport: viewport, model: model, levelID: levelID, size: proxy.size)
                 }
             }
             if model.showsScale {

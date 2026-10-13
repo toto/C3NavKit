@@ -239,6 +239,69 @@ markers have `isFavorite` for your own UI. The location filter still applies to 
 IDs not in the loaded locations are ignored. The explorer's `Favorites.swift` is a complete
 example.
 
+## Directions
+
+Walking directions from one place to another, like in Maps: an overview of the route,
+then one step at a time. C3NavKit computes the route, draws it on the map and frames it;
+your app composes the UI from building blocks. The explorer's `DirectionsSheet.swift` and
+`ContentView.swift` are a complete example.
+
+```swift
+// "Directions" on a location: it's the destination; let people pick the start.
+let directions = model.startDirections(to: .location(location), options: storedOptions)
+directions.origin = .location(start)   // the route is calculated as soon as both are set
+
+directions.start()       // step mode: the map shows the first step on its level
+directions.nextStep()    // or let people swipe C3NavRouteStepPager
+directions.showOverview()
+model.endDirections()    // tapping the map doesn't end them
+```
+
+`C3NavDirections` is observable: `origin`, `destination` and `options` can be changed at
+any time (the route is calculated again), `phase` says whether the route is being
+calculated, was found, couldn't be found (with c3nav's reason) or failed, `mode` is the
+overview or a step, and `wayTypes` are the instance's kinds of ways (stairs, escalators,
+elevators, …) for the options.
+
+| Building block | |
+| --- | --- |
+| `C3NavRouteEndpointsHeader` | "From" and "To" with a swap button; tapping one calls back so you can show your search |
+| `C3NavRouteSummary` | walking time, distance, options, "saved route" note; room for your Go button |
+| `C3NavRouteStepRow`, `C3NavRouteStepCard` | a step for lists, and large for step mode |
+| `C3NavRouteStepPager` | swipeable step cards bound to the current step (arrow keys and buttons on Mac and Vision Pro) |
+| `C3NavRouteStepIcon`, `RouteSymbols` | SF Symbols for c3nav's instruction icons; change them with `.c3navRouteSymbols(_:)` |
+| `C3NavRouteOptionsForm` | fastest or shortest, walking speed, and "Avoid" toggles per way type, for a `Form` |
+| `C3NavRouteStatusView` | missing start or destination, progress, no route, errors with Try Again |
+| `C3NavMapPointPicker` | "Choose on Map": a pin in the middle of the map; read `model.centerPoint` when done |
+
+The map draws the route on the selected level, beneath the markers, with badges where it
+changes levels (tap to go there), and marks the route's levels in the level picker. Change
+its color and width with `.c3navRouteStyle(_:)`. The start and destination always get a
+marker, whatever the `locationFilter`. Tell the model what your sheets and the step pager
+cover (`setContentInsets`) so routes and steps are framed in the rest; call
+`directions.frame()` to frame them again, e.g. after resizing a sheet.
+
+**Dropped pins.** With `model.allowsDroppingPins = true`, a long press (secondary click on
+the Mac) drops a pin: `model.droppedPin`, a `DroppedPoint` with its grid square and level,
+usable as `RouteEndpoint.point(_:)`. Tapping the map or selecting a location removes it.
+
+**Options and recents.** Keep `directions.options` (`RouteOptions` is `Codable`) and recent
+start points (`RouteEndpoint.reference`, resolved with `catalog.endpoint(for:)`) in your
+app, per instance: way type and location IDs differ between instances. Options are sent
+with each request and applied on top of the instance's defaults (39C3 avoids elevators
+unless asked otherwise); `route.options` has the ones c3nav applied.
+
+**Offline.** Routes are kept in the model's store. When c3nav can't be reached, the last
+route with the same start, destination and options for the current map is shown, with
+`route.isCached` and `computedAt`. Without one, `phase` is `.failed`. Routing needs the
+server otherwise; there's no on-device routing.
+
+**Language.** Instructions come from c3nav in the request's language, like location
+details; the building blocks' own texts are English and German.
+
+C3NavCore has everything without UI: `C3NavRouter` (or `C3NavClient.route(from:to:options:levels:mapVersion:)`)
+returns a `Route` with per-level `segments`, `steps`, `levelChanges` and `bounds(onLevel:)`.
+
 ## Dark map
 
 The map is light or dark like the rest of the interface. c3nav instances only render
@@ -419,7 +482,7 @@ let categories = slugs.compactMap { model.locations?.group(slug: $0) }
 - [x] Location search across levels, select to fly there
 - [x] Location details and building blocks for detail views
 - [x] Group search (e.g. all WCs), show or hide categories
-- [ ] Routing (`routing/route/`)
+- [x] Routing (`routing/route/`): walking directions with overview and step mode, dropped pins
 - [ ] User position (`positioning/locate/`)
 - [x] Dark map
 - [x] Coordinate grid, scale bar, jump to a grid square

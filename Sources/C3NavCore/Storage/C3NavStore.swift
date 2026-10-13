@@ -106,6 +106,19 @@ public actor C3NavStore {
         )
     }
 
+    /// Removes the oldest responses whose path starts with `prefix`, keeping the newest
+    /// `count`.
+    public func pruneResponses(withPrefix prefix: String, keeping count: Int) throws {
+        try execute(
+            """
+            DELETE FROM responses WHERE substr(path, 1, ?) = ? AND path NOT IN (
+                SELECT path FROM responses WHERE substr(path, 1, ?) = ? ORDER BY stored_at DESC LIMIT ?
+            )
+            """,
+            [.int(prefix.count), .text(prefix), .int(prefix.count), .text(prefix), .int(count)]
+        )
+    }
+
     // MARK: - Tiles
 
     /// A stored tile image.
