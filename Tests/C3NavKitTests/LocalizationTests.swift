@@ -29,6 +29,7 @@ struct LocalizationTests {
     @Test func germanLookups() throws {
         let kit = try german(KitResources.bundle)
         #expect(kit.localizedString(forKey: "Offline Map", value: nil, table: nil) == "Offline-Karte")
+        #expect(kit.localizedString(forKey: "Favorite", value: nil, table: nil) == "Favorit")
         let plural = kit.localizedString(forKey: "%lld tiles couldn't be downloaded. Try again to finish the download.", value: nil, table: nil)
         #expect(String(format: plural, locale: Locale(identifier: "de"), 1).hasPrefix("1 Kachel konnte"))
         #expect(String(format: plural, locale: Locale(identifier: "de"), 3).hasPrefix("3 Kacheln konnten"))

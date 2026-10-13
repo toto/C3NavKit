@@ -89,6 +89,22 @@ struct MarkerLayoutTests {
         #expect(placements[0].labelPosition == .right)
     }
 
+    @Test func favoritesComeBeforeOtherSignals() {
+        // Shown from further out and more important, but not a favorite.
+        let important = MapMarker(id: 1, levelID: 1, point: .zero, title: "Important", minZoom: 0, groupPriority: 200)
+        let favorite = MapMarker(id: 2, levelID: 1, point: MapPoint(x: 1, y: 0), title: "Favorite", minZoom: 2, isFavorite: true)
+        #expect(engine.layout([important, favorite], zoom: 3, footprint: footprint).map(\.id) == [2])
+    }
+
+    @Test func rankAndSelectionComeBeforeFavorites() {
+        let favorite = MapMarker(id: 1, levelID: 1, point: .zero, title: "Favorite", isFavorite: true)
+        let ranked = MapMarker(id: 2, levelID: 1, point: MapPoint(x: 1, y: 0), title: "Ranked", rank: 1)
+        #expect(engine.layout([favorite, ranked], zoom: 3, footprint: footprint).map(\.id) == [2])
+
+        let selected = MapMarker(id: 3, levelID: 1, point: MapPoint(x: 1, y: 0), title: "Selected")
+        #expect(engine.layout([favorite, selected], zoom: 3, selectedID: 3, footprint: footprint).map(\.id) == [3])
+    }
+
     // MARK: - Properties, checked on random markers
 
     private func randomMarkers(count: Int, seed: UInt64) -> [MapMarker] {
@@ -104,7 +120,9 @@ struct MarkerLayoutTests {
                 minZoom: [-10, 0, 1.2, 2.6, 3.2].randomElement(using: &random)!,
                 maxZoom: [1.8, 3, 10].randomElement(using: &random)!,
                 fontSize: [13, 16, 20, 24].randomElement(using: &random)!,
-                groupPriority: [0, 140, 180, 200].randomElement(using: &random)!
+                groupPriority: [0, 140, 180, 200].randomElement(using: &random)!,
+                rank: Double.random(in: 0...1, using: &random) < 0.05 ? 1 : 0,
+                isFavorite: Double.random(in: 0...1, using: &random) < 0.1
             )
         }
     }

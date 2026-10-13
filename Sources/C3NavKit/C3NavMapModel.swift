@@ -18,6 +18,10 @@ public final class C3NavMapModel {
     }
 
     /// Decides which locations get a marker and how. Return `nil` to leave one out.
+    ///
+    /// Markers are made again when observable state the provider reads changes, e.g. an
+    /// `@Observable` store of favorites. Only read state that changes rarely: each change
+    /// goes through all locations. For other state, call ``C3NavMapModel/invalidateMarkers()``.
     public typealias MarkerProvider = @MainActor (Location, LocationCatalog) -> MapMarker?
 
     public let client: C3NavClient
@@ -64,12 +68,27 @@ public final class C3NavMapModel {
     /// or all but some ("no assemblies"). See ``filterGroups`` for the groups to offer and
     /// ``show(_:animated:)`` to also move the map to a group.
     ///
-    /// With ``LocationFilter/only(groupIDs:)``, every location of the groups gets a
-    /// marker at any zoom, also ones c3nav doesn't label or the marker provider leaves
-    /// out. The selected location is always shown, whatever the filter.
+    /// With ``LocationFilter/only(groupIDs:locationIDs:)``, every location of the groups,
+    /// and every listed location, gets a marker at any zoom, also ones c3nav doesn't label
+    /// or the marker provider leaves out. The selected location is always shown, whatever
+    /// the filter.
     public var locationFilter = LocationFilter.all {
         didSet {
             if locationFilter != oldValue {
+                updateMarkers()
+            }
+        }
+    }
+    /// The person's favorite locations, by ``Location/id``. Their markers are flagged
+    /// ``MapMarker/isFavorite``, shown at any zoom (also where c3nav doesn't label them)
+    /// and come before others; the standard ``MarkerStyle`` gives them a star.
+    /// ``locationFilter`` still applies to them.
+    ///
+    /// The model doesn't store favorites: keep them in your app, per instance, and set
+    /// them here. IDs that aren't in ``locations`` are ignored.
+    public var favoriteLocationIDs: Set<Int> = [] {
+        didSet {
+            if favoriteLocationIDs != oldValue {
                 updateMarkers()
             }
         }
@@ -83,7 +102,14 @@ public final class C3NavMapModel {
     public var showsScale = false
 
     private var markersByLevel: [Int: [MapMarker]] = [:]
-    @ObservationIgnored private let makeMarker: MarkerProvider
+    /// Decides which locations get a marker and how; see ``MarkerProvider``. Setting it
+    /// makes the markers again.
+    @ObservationIgnored public var markerProvider: MarkerProvider {
+        didSet { updateMarkers() }
+    }
+    /// Whether the markers are going to be made again because state the marker provider
+    /// read changed.
+    @ObservationIgnored private var isMarkerUpdateScheduled = false
     @ObservationIgnored private var placementCache: [PlacementKey: [MarkerPlacement]] = [:]
     @ObservationIgnored private var footprintCache: [FootprintKey: MarkerFootprint] = [:]
     /// A location selected before the map could show it; moved to once it can.
@@ -133,7 +159,7 @@ public final class C3NavMapModel {
         self.tileTemplate = tileTemplate
         self.tileScheme = tileScheme
         self.markerLayoutEngine = markerLayoutEngine
-        self.makeMarker = makeMarker
+        self.markerProvider = makeMarker
     }
 
     /// Convenience for guest access to an instance, e.g. `https://39c3.c3nav.de`.
@@ -283,29 +309,57 @@ public final class C3NavMapModel {
         }
     }
 
+    /// Makes the markers again, e.g. after state the marker provider depends on changed.
+    /// Changes to observable state the provider reads are picked up without this; see
+    /// ``MarkerProvider``.
+    public func invalidateMarkers() {
+        updateMarkers()
+    }
+
     /// Makes the markers for the locations ``locationFilter`` lets through.
     private func updateMarkers() {
         placementCache = [:]
         footprintCache = [:]
         guard let catalog = locations else { return }
         let filter = locationFilter
+        let favoriteIDs = favoriteLocationIDs
         var showsUnlabelled = false
         if case .only = filter {
             showsUnlabelled = true
         }
-        let markers = catalog.locations.compactMap { location -> MapMarker? in
-            guard filter.includes(location, in: catalog) else { return nil }
-            guard showsUnlabelled else { return makeMarker(location, catalog) }
-            // Asked for by category: shown from any distance, labelled by c3nav or not.
-            var marker = makeMarker(location, catalog) ?? MapMarker(anyLocation: location, catalog: catalog)
-            marker?.minZoom = -10
-            marker?.maxZoom = 10
-            if marker?.style == .label {
-                marker?.style = .pin
+        let makeMarker = markerProvider
+        let markers = withObservationTracking {
+            catalog.locations.compactMap { location -> MapMarker? in
+                guard filter.includes(location, in: catalog) else { return nil }
+                let isFavorite = favoriteIDs.contains(location.id)
+                guard showsUnlabelled || isFavorite else { return makeMarker(location, catalog) }
+                // Asked for by category, or a favorite: shown from any distance, labelled
+                // by c3nav or not.
+                var marker = makeMarker(location, catalog) ?? MapMarker(anyLocation: location, catalog: catalog)
+                marker?.minZoom = -10
+                marker?.maxZoom = 10
+                if marker?.style == .label {
+                    marker?.style = .pin
+                }
+                marker?.isFavorite = isFavorite
+                return marker
             }
-            return marker
+        } onChange: { [weak self] in
+            Task { @MainActor in self?.scheduleMarkerUpdate() }
         }
         markersByLevel = Dictionary(grouping: markers, by: \.levelID)
+    }
+
+    /// Makes the markers again once the current changes are done, so several changes to
+    /// what the marker provider reads make them only once.
+    private func scheduleMarkerUpdate() {
+        guard !isMarkerUpdateScheduled else { return }
+        isMarkerUpdateScheduled = true
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            isMarkerUpdateScheduled = false
+            updateMarkers()
+        }
     }
 
     /// Starts showing a loaded manifest, or an updated one.
@@ -363,7 +417,21 @@ public final class C3NavMapModel {
     /// Set ``locationFilter`` back to `.all` to show everything again.
     public func show(_ group: LocationGroup, animated: Bool = true) {
         locationFilter = .only(group)
-        let points = locations(in: group).compactMap(\.point)
+        frame(locations(in: group), animated: animated)
+    }
+
+    /// Shows only these locations, e.g. favorites (see ``locationFilter``), and moves the
+    /// map to frame them, like ``show(_:animated:)-(LocationGroup,_)`` does for a group.
+    /// Set ``locationFilter`` back to `.all` to show everything again.
+    public func show(_ locations: some Collection<Location>, animated: Bool = true) {
+        locationFilter = .only(locationIDs: Set(locations.map(\.id)))
+        frame(locations, animated: animated)
+    }
+
+    /// Moves the map to frame locations: the ones on the current level, or, if it has
+    /// none, on the level with the most.
+    private func frame(_ locations: some Collection<Location>, animated: Bool) {
+        let points = locations.compactMap(\.point)
         let countsByLevel = Dictionary(points.map { ($0.levelID, 1) }, uniquingKeysWith: +)
         let currentLevelID = selectedLevelID.flatMap { countsByLevel[$0] == nil ? nil : $0 }
         guard let levelID = currentLevelID
@@ -473,8 +541,10 @@ public final class C3NavMapModel {
     /// How a location looks on the map: its pin's icon and colors. Also for locations
     /// without a pin of their own, e.g. for lists, headers or search results.
     public func marker(for location: Location) -> MapMarker? {
-        locations.flatMap { MapMarker(anyLocation: location, catalog: $0) }
+        var marker = locations.flatMap { MapMarker(anyLocation: location, catalog: $0) }
             ?? MapMarker(anyLocation: location, catalog: LocationCatalog(locations: [], groups: []))
+        marker?.isFavorite = favoriteLocationIDs.contains(location.id)
+        return marker
     }
 
     /// The location's page on the c3nav website, for sharing.
@@ -508,7 +578,8 @@ public final class C3NavMapModel {
         // look like any other.
         if let selectedID, !markers.contains(where: { $0.id == selectedID }),
            let catalog = locations, let location = catalog.location(id: selectedID),
-           location.point?.levelID == levelID, let marker = MapMarker(anyLocation: location, catalog: catalog) {
+           location.point?.levelID == levelID, var marker = MapMarker(anyLocation: location, catalog: catalog) {
+            marker.isFavorite = favoriteLocationIDs.contains(selectedID)
             markers.append(marker)
         }
         if let index = markers.firstIndex(where: { $0.id == selectedID }), markers[index].style == .label {

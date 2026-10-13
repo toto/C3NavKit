@@ -1,7 +1,7 @@
 import C3NavCore
 import SwiftUI
 
-/// How markers look: their color and icon.
+/// How markers look: their color, icon and badge.
 ///
 /// ```swift
 /// C3NavMapView(model: model)
@@ -16,13 +16,18 @@ public struct MarkerStyle: Sendable {
     public var color: @Sendable (MapMarker) -> Color
     /// An SF Symbol name for the pin's icon.
     public var symbolName: @Sendable (MapMarker) -> String
+    /// A small badge on the pin's top trailing edge, or `nil` for none. Badges don't take
+    /// up space in the layout, and bare labels (``MapMarker/Style/label``) don't get one.
+    public var badge: @Sendable (MapMarker) -> MarkerBadge?
 
     public init(
         color: @escaping @Sendable (MapMarker) -> Color = MarkerStyle.standardColor(for:),
-        symbolName: @escaping @Sendable (MapMarker) -> String = MarkerStyle.standardSymbolName(for:)
+        symbolName: @escaping @Sendable (MapMarker) -> String = MarkerStyle.standardSymbolName(for:),
+        badge: @escaping @Sendable (MapMarker) -> MarkerBadge? = MarkerStyle.standardBadge(for:)
     ) {
         self.color = color
         self.symbolName = symbolName
+        self.badge = badge
     }
 
     public static let standard = MarkerStyle()
@@ -31,6 +36,11 @@ public struct MarkerStyle: Sendable {
     /// areas, so pins match the map. Markers without a group color get a neutral blue.
     public static func standardColor(for marker: MapMarker) -> Color {
         Color(rgb: marker.groupColor.map(pinColor(fromGroupColor:)) ?? defaultPinColor)
+    }
+
+    /// A star for favorites (``MapMarker/isFavorite``), no badge for other markers.
+    public static func standardBadge(for marker: MapMarker) -> MarkerBadge? {
+        marker.isFavorite ? .favorite : nil
     }
 
     /// The SF Symbol for the marker's c3nav icon, or a pin if there's no match.
@@ -157,6 +167,29 @@ public struct MarkerStyle: Sendable {
         guard saturation > 0.08 else { return SRGBColor(hue: 0, saturation: 0, brightness: 0.55) }
         return SRGBColor(hue: hue, saturation: min(max(saturation * 2.5, 0.5), 0.85), brightness: 0.8)
     }
+}
+
+/// A small circle with a symbol on a pin's edge, e.g. a star for favorites; see
+/// ``MarkerStyle/badge``.
+public struct MarkerBadge: Hashable, Sendable {
+    /// An SF Symbol name.
+    public var symbolName: String
+    public var color: Color
+    public var foregroundColor: Color
+
+    public init(symbolName: String, color: Color, foregroundColor: Color = .white) {
+        self.symbolName = symbolName
+        self.color = color
+        self.foregroundColor = foregroundColor
+    }
+
+    /// The standard style's badge for favorites: a dark star on yellow, which stands out
+    /// on both the light and the dark map.
+    public static let favorite = MarkerBadge(
+        symbolName: "star.fill",
+        color: Color(rgb: SRGBColor(hue: 0.135, saturation: 0.85, brightness: 1)),
+        foregroundColor: Color(rgb: SRGBColor(hue: 0.09, saturation: 0.9, brightness: 0.3))
+    )
 }
 
 extension EnvironmentValues {

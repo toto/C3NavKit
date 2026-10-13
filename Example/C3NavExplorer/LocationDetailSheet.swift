@@ -6,6 +6,7 @@ import SwiftUI
 struct LocationDetailSheet: View {
     let location: Location
     let model: C3NavMapModel
+    let favorites: Favorites
     /// Selects a location linked from the details, e.g. the space an area is in.
     let select: (Location) -> Void
 
@@ -18,6 +19,12 @@ struct LocationDetailSheet: View {
                 Section {
                     C3NavLocationHeader(location: location, model: model)
                     HStack {
+                        let isFavorite = favorites.contains(location)
+                        Button {
+                            favorites.toggle(location)
+                        } label: {
+                            Label(isFavorite ? "Unfavorite" : "Favorite", systemImage: isFavorite ? "star.fill" : "star")
+                        }
                         C3NavLocationShareLink(location: location, model: model)
                         if let link = details?.externalLink {
                             Link(destination: link.url) {

@@ -31,6 +31,10 @@ public struct MapMarker: Identifiable, Hashable, Sendable {
     /// Raise this to show a marker before others, e.g. for favorites. Only the selected
     /// marker comes before markers with a higher rank.
     public var rank: Int
+    /// Whether the location is one of the person's favorites. The map model sets this
+    /// for its `favoriteLocationIDs`; favorites come before other markers of
+    /// the same ``rank``, and the standard marker style gives them a star.
+    public var isFavorite: Bool
 
     public init(
         id: Int,
@@ -44,7 +48,8 @@ public struct MapMarker: Identifiable, Hashable, Sendable {
         maxZoom: Double = 10,
         fontSize: Double = 16,
         groupPriority: Int = 0,
-        rank: Int = 0
+        rank: Int = 0,
+        isFavorite: Bool = false
     ) {
         self.id = id
         self.levelID = levelID
@@ -58,6 +63,7 @@ public struct MapMarker: Identifiable, Hashable, Sendable {
         self.fontSize = fontSize
         self.groupPriority = groupPriority
         self.rank = rank
+        self.isFavorite = isFavorite
     }
 
     /// The default marker for a location. Like the c3nav website's labels, this covers
@@ -103,10 +109,11 @@ public struct MapMarker: Identifiable, Hashable, Sendable {
     ///
     /// 1. The selected marker
     /// 2. Higher ``rank``
-    /// 3. Lower ``minZoom``: markers shown from further out matter more
-    /// 4. Higher ``groupPriority``
-    /// 5. Larger ``fontSize``
-    /// 6. Lower ``id``, to break ties
+    /// 3. Favorites (``isFavorite``)
+    /// 4. Lower ``minZoom``: markers shown from further out matter more
+    /// 5. Higher ``groupPriority``
+    /// 6. Larger ``fontSize``
+    /// 7. Lower ``id``, to break ties
     ///
     /// The order doesn't depend on `zoom`: markers outside their zoom range aren't laid
     /// out at all (see ``isVisible(atZoom:)``), except for the selected one, which is first.
@@ -114,6 +121,7 @@ public struct MapMarker: Identifiable, Hashable, Sendable {
         let isSelected = id == selectedID
         if isSelected != (other.id == selectedID) { return isSelected }
         if rank != other.rank { return rank > other.rank }
+        if isFavorite != other.isFavorite { return isFavorite }
         if minZoom != other.minZoom { return minZoom < other.minZoom }
         if groupPriority != other.groupPriority { return groupPriority > other.groupPriority }
         if fontSize != other.fontSize { return fontSize > other.fontSize }
