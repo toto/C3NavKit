@@ -866,8 +866,14 @@ public final class C3NavMapModel {
     }
 
     private func fitInitialBounds() {
-        guard viewSize != .zero, let manifest else { return }
+        guard let fitted = initialViewport else { return }
         viewportAnimation = nil
+        viewport = fitted
+    }
+
+    /// The viewport framing the whole venue, as the map initially shows it.
+    private var initialViewport: MapViewport? {
+        guard viewSize != .zero, let manifest else { return nil }
         // Fit the venue between the bars and next to the controls, and center it there
         // rather than in the view.
         let insets = framingInsets
@@ -875,7 +881,15 @@ public final class C3NavMapModel {
         let scale = fitted.pointsPerMeter
         fitted.center.x -= (insets.leading - insets.trailing) / 2 / scale
         fitted.center.y += (insets.top - insets.bottom) / 2 / scale
-        viewport = constrained(fitted)
+        return constrained(fitted)
+    }
+
+    /// Moves and zooms the map back to the whole venue, as it's initially shown. Like
+    /// then, the venue stays framed when the view resizes, until the map is moved again.
+    public func showVenue(animated: Bool = true) {
+        guard let fitted = initialViewport else { return }
+        setViewport(fitted, animated: animated)
+        followsInitialBounds = true
     }
 
     private func constrained(_ viewport: MapViewport, rubberBanding: Bool = false) -> MapViewport {

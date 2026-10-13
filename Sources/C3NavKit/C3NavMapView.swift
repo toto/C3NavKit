@@ -64,7 +64,9 @@ public struct C3NavMapView: View {
         // Controls stay inside the safe area.
         .overlay(alignment: .topTrailing) {
             if let manifest = model.manifest {
-                LevelPicker(levels: manifest.selectableLevels, selection: $model.selectedLevelID)
+                LevelPicker(levels: manifest.selectableLevels, selection: $model.selectedLevelID) {
+                    model.showVenue()
+                }
                     .padding()
                     // The venue is framed next to the picker, not beneath it.
                     .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in

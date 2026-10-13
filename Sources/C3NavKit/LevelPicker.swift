@@ -6,13 +6,19 @@ struct LevelPicker: View {
     /// Top floor first.
     let levels: [Level]
     @Binding var selection: Int?
+    /// Called when the selected level is tapped again.
+    var onReselect: () -> Void = {}
 
     var body: some View {
         VStack(spacing: 0) {
             ForEach(levels) { level in
                 let isSelected = level.id == selection
                 Button {
-                    selection = level.id
+                    if isSelected {
+                        onReselect()
+                    } else {
+                        selection = level.id
+                    }
                 } label: {
                     Text(level.shortLabel)
                         .font(.body.monospacedDigit().weight(isSelected ? .semibold : .regular))

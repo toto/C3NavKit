@@ -37,6 +37,22 @@ struct CameraAnimationTests {
         #expect(model.presentedViewport(at: animation.start + animation.duration + 0.01) == model.viewport)
     }
 
+    @Test func showingTheVenueReturnsToTheInitialView() {
+        let model = makeModel()
+        let initial = model.viewport
+        model.setViewport(MapViewport(center: MapPoint(x: 200, y: 100), zoom: 3))
+
+        model.showVenue()
+        #expect(model.isAnimating)
+        #expect(model.viewport == initial)
+
+        // Framed again, the venue follows the view's size.
+        model.updateViewSize(CGSize(width: 680, height: 600))
+        #expect(!model.isAnimating)
+        #expect(model.viewport.zoom > initial.zoom)
+        #expect(model.viewport.center == initial.center)
+    }
+
     @Test func slowReleaseDoesNotGlide() {
         let model = makeModel()
         let start = model.viewport
