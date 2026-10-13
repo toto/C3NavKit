@@ -616,7 +616,11 @@ private struct FilterBanner: View {
                     .padding(.vertical, 7)
             }
             .buttonStyle(.plain)
+            #if os(visionOS)
+            .background(.regularMaterial, in: .capsule)
+            #else
             .glassEffect(.regular.interactive(), in: .capsule)
+            #endif
             .padding(.horizontal)
         }
     }
