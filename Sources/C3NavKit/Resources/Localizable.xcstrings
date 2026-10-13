@@ -121,6 +121,16 @@
         }
       }
     },
+    "Favorite": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Favorit"
+          }
+        }
+      }
+    },
     "Map Unavailable": {
       "localizations": {
         "de": {

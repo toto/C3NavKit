@@ -4,6 +4,7 @@ import SwiftUI
 struct ContentView: View {
     @State private var instance = Instance.default
     @State private var model = makeModel(for: Instance.default)
+    @State private var favorites = Favorites(instance: Instance.default.url)
     @AppStorage(OfflineSimulation.defaultsKey) private var simulatesOffline = false
     @State private var showsDebugInfo = true
     @State private var appearance = C3NavMapAppearance.automatic
@@ -13,6 +14,8 @@ struct ContentView: View {
     @State private var pendingSelection: Location?
     /// A category picked in search, to show once the search sheet is gone.
     @State private var pendingGroup: LocationGroup?
+    /// Favorites picked in search, to show once the search sheet is gone.
+    @State private var pendingFavorites: [Location]?
 
     var body: some View {
         NavigationStack {
@@ -26,7 +29,7 @@ struct ContentView: View {
                     }
                 }
                 .overlay(alignment: .bottom) {
-                    FilterBanner(model: model)
+                    FilterBanner(model: model, favorites: favorites)
                         .padding(.bottom, 8)
                 }
                 // Search in a sheet, so the keyboard never moves or covers the map.
@@ -44,11 +47,14 @@ struct ContentView: View {
                     #endif
                 }
                 .sheet(isPresented: $showsSearch, onDismiss: selectPendingSearchResult) {
-                    LocationSearchSheet(model: model, instanceName: instance.name) { location in
+                    LocationSearchSheet(model: model, favorites: favorites, instanceName: instance.name) { location in
                         pendingSelection = location
                         showsSearch = false
                     } showGroup: { group in
                         pendingGroup = group
+                        showsSearch = false
+                    } showFavorites: { locations in
+                        pendingFavorites = locations
                         showsSearch = false
                     }
                 }
@@ -124,6 +130,11 @@ struct ContentView: View {
         }
         .onChange(of: instance) {
             model = Self.makeModel(for: instance)
+            favorites = Favorites(instance: instance.url)
+            model.favoriteLocationIDs = favorites.ids
+        }
+        .onChange(of: favorites.ids, initial: true) {
+            model.favoriteLocationIDs = favorites.ids
         }
         .onChange(of: simulatesOffline) {
             Task { await model.load() }
@@ -146,7 +157,7 @@ extension ContentView {
     @ViewBuilder
     private func detailSheet() -> some View {
         if let location = model.selectedLocation {
-            LocationDetailSheet(location: location, model: model) { linked in
+            LocationDetailSheet(location: location, model: model, favorites: favorites) { linked in
                 if linked.kind == .level {
                     // Levels have no point to show; switch to them instead.
                     model.selectedLevelID = linked.id
@@ -173,6 +184,11 @@ extension ContentView {
             pendingGroup = nil
             model.selectedLocationID = nil
             model.show(group)
+        }
+        if let locations = pendingFavorites {
+            pendingFavorites = nil
+            model.selectedLocationID = nil
+            model.show(locations)
         }
         guard let location = pendingSelection else { return }
         pendingSelection = nil
@@ -206,9 +222,11 @@ struct Instance: Identifiable, Hashable {
 /// all categories.
 private struct LocationSearchSheet: View {
     let model: C3NavMapModel
+    let favorites: Favorites
     let instanceName: String
     let select: (Location) -> Void
     let showGroup: (LocationGroup) -> Void
+    let showFavorites: ([Location]) -> Void
     @State private var query = ""
     @Environment(\.dismiss) private var dismiss
 
@@ -216,7 +234,29 @@ private struct LocationSearchSheet: View {
         NavigationStack {
             let results = model.searchLocations(query, limit: 50)
             let groups = query.isEmpty ? model.filterGroups : model.searchGroups(query, limit: 5)
+            let favoriteLocations = query.isEmpty ? favorites.locations(in: model.locations) : []
             List {
+                if !favoriteLocations.isEmpty {
+                    Section {
+                        ForEach(favoriteLocations) { location in
+                            Button {
+                                select(location)
+                            } label: {
+                                SearchResultRow(location: location, model: model)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    } header: {
+                        HStack {
+                            Text("Favorites")
+                            Spacer()
+                            Button("Show on Map") {
+                                showFavorites(favoriteLocations)
+                            }
+                            .font(.subheadline)
+                        }
+                    }
+                }
                 if !groups.isEmpty {
                     Section("Categories") {
                         ForEach(groups) { group in
@@ -330,6 +370,7 @@ private struct CategoryMenu: View {
 /// Says which categories are shown or hidden, with a button to show everything again.
 private struct FilterBanner: View {
     let model: C3NavMapModel
+    let favorites: Favorites
 
     var body: some View {
         if let text {
@@ -352,8 +393,11 @@ private struct FilterBanner: View {
         switch model.locationFilter {
         case .all:
             return nil
-        case .only(let groupIDs):
-            let titles = model.filterGroups.filter { groupIDs.contains($0.id) }.map(\.title)
+        case .only(let groupIDs, let locationIDs):
+            var titles = model.filterGroups.filter { groupIDs.contains($0.id) }.map(\.title)
+            if !locationIDs.isEmpty {
+                titles.append(locationIDs.isSubset(of: favorites.ids) ? "Favorites" : "\(locationIDs.count) locations")
+            }
             return titles.isEmpty ? "Showing nothing" : "Only \(titles.formatted(.list(type: .and)))"
         case .hiding(let groupIDs):
             return groupIDs.count == 1

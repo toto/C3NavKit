@@ -61,6 +61,32 @@ struct LocationFilterTests {
         #expect(LocationFilter.only(groupIDs: []).includes(Self.hall, in: catalog) == false)
     }
 
+    @Test func onlyShowsListedLocations() {
+        let filter = LocationFilter.only(locationIDs: [2, 5])
+        #expect(catalog.locations.filter { filter.includes($0, in: catalog) }.map(\.id) == [2, 5])
+        #expect(LocationFilter.only(Self.hall) == .only(groupIDs: [], locationIDs: [5]))
+        #expect(filter.shows(Self.hall, in: catalog))
+        #expect(!filter.shows(Self.mensWC, in: catalog))
+    }
+
+    @Test func onlyCombinesGroupsAndLocations() {
+        let filter = LocationFilter.only(groupIDs: [177], locationIDs: [5])
+        #expect(catalog.locations.filter { filter.includes($0, in: catalog) }.map(\.id) == [4, 5])
+    }
+
+    @Test func togglingLocations() {
+        var filter = LocationFilter.only(Self.wc).setting(Self.hall, shown: true)
+        #expect(filter == .only(groupIDs: [84], locationIDs: [5]))
+        // Toggling groups keeps the locations.
+        filter = filter.setting(Self.bar, shown: true)
+        #expect(filter == .only(groupIDs: [84, 177], locationIDs: [5]))
+        #expect(filter.setting(Self.hall, shown: false) == .only(groupIDs: [84, 177]))
+
+        // Single locations can't be hidden.
+        #expect(LocationFilter.all.setting(Self.hall, shown: false) == .all)
+        #expect(LocationFilter.hiding(Self.wc).setting(Self.hall, shown: true) == .hiding(Self.wc))
+    }
+
     @Test func hidingKeepsLocationsWithAGroupStillShown() {
         // Also a plain WC, which is still shown.
         #expect(LocationFilter.hiding(Self.wcForMen).includes(Self.mensWC, in: catalog))

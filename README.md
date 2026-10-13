@@ -192,7 +192,7 @@ before shipping offline downloads to many people, ideally well before the event.
 The map shows c3nav's labelled locations (POIs, assemblies, hall names, …) as round
 pins with labels, like Apple Maps. Markers never overlap and are strictly prioritized: a
 marker is only hidden, or loses its label, because of markers ranked before it. Ranking,
-in order: the selected location, `MapMarker.rank`,
+in order: the selected location, `MapMarker.rank`, favorites,
 lower `min_zoom`, higher group priority, larger font size, lower ID. See
 `MarkerLayoutEngine` for the details and guarantees.
 
@@ -200,17 +200,44 @@ Tapping a marker sets `model.selectedLocationID` (tapping the map clears it), an
 `model.selectedLocation` gives you the full `Location`.
 
 ```swift
-// Choose which locations get markers, and favor some.
+// Choose which locations get markers, and rank some higher.
 let model = C3NavMapModel(client: C3NavClient(baseURL: url)) { location, catalog in
     guard location.kind != .space, var marker = MapMarker(location: location, catalog: catalog) else { return nil }
-    marker.rank = favorites.contains(location.id) ? 1 : 0
+    marker.rank = settings.highlightedGroupID.map(location.groupIDs.contains) == true ? 1 : 0
     return marker
 }
 
-// Change colors or icons.
+// Change colors, icons or badges.
 C3NavMapView(model: model)
-    .c3navMarkerStyle(MarkerStyle(color: { $0.groupPriority >= 200 ? .red : MarkerStyle.standardColor(for: $0) }))
+    .c3navMarkerStyle(MarkerStyle(
+        color: { $0.groupPriority >= 200 ? .red : MarkerStyle.standardColor(for: $0) },
+        badge: { $0.isFavorite ? MarkerBadge(symbolName: "heart.fill", color: .pink) : nil }
+    ))
 ```
+
+The marker provider runs again by itself when observable state it reads changes (like
+`settings` above, if it's `@Observable`), or when you set `model.markerProvider`. Only read
+state that changes rarely: each change goes through all locations. For state that isn't
+observable, call `model.invalidateMarkers()`.
+
+## Favorites
+
+The library shows favorites; your app keeps them. Location IDs belong to an instance
+(39C3's and 38C3's differ), so store them per host, and hand them to the model:
+
+```swift
+model.favoriteLocationIDs = favorites.ids   // e.g. from UserDefaults or SwiftData
+
+// "Show my favorites": only them on the map, framed like a category.
+model.show(favoriteLocations)
+```
+
+Favorites get a pin at any zoom, also where c3nav doesn't label them (like most WCs),
+come before other markers (after the selected one and higher ranks) and get a star badge
+from the standard `MarkerStyle`, also on `C3NavLocationIcon`. `model.marker(for:)` and
+markers have `isFavorite` for your own UI. The location filter still applies to them, and
+IDs not in the loaded locations are ignored. The explorer's `Favorites.swift` is a complete
+example.
 
 ## Dark map
 
@@ -303,6 +330,7 @@ model.show(group)
 
 // Or set the filter yourself.
 model.locationFilter = .only(group)          // just these, also ones c3nav doesn't label
+model.locationFilter = .only(groupIDs: [wc.id], locationIDs: favorites.ids)  // WCs and favorites
 model.locationFilter = .hiding(assemblies)   // everything else
 model.locationFilter = .all
 
@@ -327,8 +355,10 @@ let categories = slugs.compactMap { model.locations?.group(slug: $0) }
 `model.locations(in:)` lists a group's locations on all levels, and
 `C3NavLocationIcon(group:)` is its icon, like its locations' pins.
 
-- **Only:** every location in any of the groups gets a pin, from any zoom, including
-  ones c3nav doesn't label (most WCs) or your marker provider leaves out.
+- **Only:** every location in any of the groups, and every listed location, gets a pin,
+  from any zoom, including ones c3nav doesn't label (most WCs) or your marker provider
+  leaves out. Code that matches `case .only(let groupIDs)` now needs
+  `case .only(let groupIDs, let locationIDs)`.
 - **Hiding:** a location in several groups stays until all of them are hidden (hiding
   "WC for Men" keeps WCs that are also for all genders). Locations in no category, like
   hall names, are never hidden.

@@ -35,7 +35,7 @@ public struct C3NavLocationIcon: View {
 
     public var body: some View {
         if let marker {
-            MarkerIcon(symbolName: style.symbolName(marker), color: style.color(marker), diameter: size)
+            MarkerIcon(symbolName: style.symbolName(marker), color: style.color(marker), diameter: size, badge: style.badge(marker))
         } else {
             MarkerIcon(symbolName: "mappin", color: Color(rgb: MarkerStyle.defaultPinColor), diameter: size)
         }

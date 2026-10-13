@@ -79,7 +79,12 @@ struct MarkerView: View {
 
         ZStack {
             if let iconFrame = placement.iconFrame {
-                MarkerIcon(symbolName: style.symbolName(marker), color: color, diameter: iconFrame.width)
+                MarkerIcon(
+                    symbolName: style.symbolName(marker),
+                    color: color,
+                    diameter: iconFrame.width,
+                    badge: marker.style == .pin ? style.badge(marker) : nil
+                )
                     .scaleEffect(iconScale)
                     .position(x: iconFrame.midX - frame.minX, y: iconFrame.midY - frame.minY)
             }
@@ -108,6 +113,7 @@ struct MarkerView: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(marker.title)
+        .accessibilityValue(marker.isFavorite ? Text("Favorite", bundle: .module) : Text(verbatim: ""))
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
     }
 
@@ -151,6 +157,7 @@ struct MarkerIcon: View {
     let symbolName: String
     let color: Color
     let diameter: CGFloat
+    var badge: MarkerBadge?
 
     var body: some View {
         Circle()
@@ -164,7 +171,35 @@ struct MarkerIcon: View {
                 Circle().strokeBorder(RingStyle(color: color), lineWidth: diameter > MarkerMetrics.iconDiameter ? 2 : 1.5)
             }
             .frame(width: diameter, height: diameter)
+            .overlay {
+                if let badge {
+                    // Centered on the circle's edge, at the top trailing diagonal.
+                    MarkerBadgeView(badge: badge, diameter: max(diameter * 0.5, 12))
+                        .position(x: diameter * 0.85, y: diameter * 0.15)
+                }
+            }
             .shadow(color: .black.opacity(0.25), radius: 1.5, y: 0.5)
+    }
+}
+
+/// A badge's circle and symbol, set off from the pin and the map by a white ring, like
+/// the pin's own ring.
+private struct MarkerBadgeView: View {
+    let badge: MarkerBadge
+    let diameter: CGFloat
+
+    var body: some View {
+        Circle()
+            .fill(badge.color)
+            .overlay {
+                Image(systemName: badge.symbolName)
+                    .font(.system(size: diameter * 0.6, weight: .bold))
+                    .foregroundStyle(badge.foregroundColor)
+            }
+            .padding(1.5)
+            .background(Circle().fill(.white))
+            .frame(width: diameter + 3, height: diameter + 3)
+            .shadow(color: .black.opacity(0.35), radius: 1, y: 0.5)
     }
 }
 
