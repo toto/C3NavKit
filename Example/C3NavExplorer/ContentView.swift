@@ -16,6 +16,18 @@ struct ContentView: View {
     @State private var pendingGroup: LocationGroup?
     /// Favorites picked in search, to show once the search sheet is gone.
     @State private var pendingFavorites: [Location]?
+    @State private var routePreferences = RoutePreferences(instance: Instance.default.url)
+    /// Which endpoint of the directions is being searched for.
+    @State private var endpointSearch: C3NavDirections.EndpointRole?
+    /// Which endpoint is picked by moving the map, while that's going on.
+    @State private var choosingOnMap: C3NavDirections.EndpointRole?
+    /// How far the bottom panel and the step cards cover the map.
+    @State private var panelHeight: CGFloat = 0
+    @State private var pagerBottom: CGFloat = 0
+    @State private var panelDetent = PanelKind.details.defaultDetent
+    /// Until when the route is framed again as the panel settles, e.g. after switching
+    /// between the overview and step mode, which resizes the panel.
+    @State private var reframesRouteUntil: Date?
 
     var body: some View {
         NavigationStack {
@@ -29,9 +41,20 @@ struct ContentView: View {
                     }
                 }
                 .overlay(alignment: .bottom) {
-                    FilterBanner(model: model, favorites: favorites)
-                        .padding(.bottom, 8)
+                    if choosingOnMap == nil {
+                        FilterBanner(model: model, favorites: favorites)
+                            .padding(.bottom, 8)
+                    }
                 }
+                // While following the route: the step cards, which the map follows.
+                .overlay(alignment: .top) {
+                    stepPager
+                }
+                // "Choose on Map": a pin in the middle, and buttons to set or cancel.
+                .overlay {
+                    chooseOnMapOverlay
+                }
+                .animation(.default, value: isInStepMode)
                 // Search in a sheet, so the keyboard never moves or covers the map.
                 .sheet(isPresented: $showsOfflineMap) {
                     NavigationStack {
@@ -58,79 +81,46 @@ struct ContentView: View {
                         showsSearch = false
                     }
                 }
-                .locationDetails(isPresented: showsDetails, content: detailSheet)
+                .sheet(item: $endpointSearch) { role in
+                    EndpointSearchSheet(role: role, model: model, favorites: favorites, preferences: routePreferences) { endpoint in
+                        pick(endpoint, as: role)
+                        endpointSearch = nil
+                    } chooseOnMap: {
+                        // Right away, so the directions panel doesn't come back in between.
+                        choosingOnMap = role
+                        endpointSearch = nil
+                    }
+                }
+                .locationDetails(isPresented: showsPanel, content: panel)
                 .onChange(of: model.selectedLocationID) {
-                    if model.selectedLocationID == nil {
-                        model.setContentInsets(EdgeInsets())
-                    } else {
+                    if model.selectedLocationID != nil {
                         model.revealSelectedLocation()
+                    }
+                }
+                .onChange(of: panelKind) {
+                    if let panelKind {
+                        panelDetent = panelKind.defaultDetent
+                    }
+                    if panelKind == .directions || panelKind == .steps {
+                        reframesRouteUntil = .now + 1
+                    }
+                }
+                .onChange(of: showsPanel.wrappedValue) {
+                    if !showsPanel.wrappedValue {
+                        panelHeight = 0
+                        updateContentInsets()
                     }
                 }
                 .navigationTitle(instance.name)
                 #if os(iOS)
                 .navigationBarTitleDisplayMode(.inline)
                 #endif
-                .toolbar {
-                    ToolbarItem(placement: .navigation) {
-                        Button("Search", systemImage: "magnifyingglass") {
-                            showsSearch = true
-                        }
-                        .keyboardShortcut("f")
-                    }
-                    ToolbarItemGroup {
-                        Button("Zoom Out", systemImage: "minus.magnifyingglass") {
-                            model.zoom(by: -1, animated: true)
-                        }
-                        .disabled(model.viewport.zoom <= model.minimumZoom)
-                        Button("Zoom In", systemImage: "plus.magnifyingglass") {
-                            model.zoom(by: 1, animated: true)
-                        }
-                        .disabled(model.viewport.zoom >= model.zoomRange.upperBound)
-                    }
-                    ToolbarItem(placement: .primaryAction) {
-                        Menu("Options", systemImage: "ellipsis.circle") {
-                            Picker("Instance", selection: $instance) {
-                                ForEach(Instance.known) { instance in
-                                    Text(instance.name).tag(instance)
-                                }
-                            }
-                            Picker("Map Appearance", selection: $appearance) {
-                                Text("Automatic").tag(C3NavMapAppearance.automatic)
-                                Text("Light").tag(C3NavMapAppearance.light)
-                                Text("Dark").tag(C3NavMapAppearance.dark)
-                            }
-                            Button("Offline Map…", systemImage: "arrow.down.circle") {
-                                showsOfflineMap = true
-                            }
-                            if let grid = model.grid {
-                                Menu("Jump to Grid Square", systemImage: "scope") {
-                                    ForEach(grid.columnBands) { column in
-                                        Menu(column.label) {
-                                            ForEach(grid.rowBands) { row in
-                                                let cell = MapSettings.Grid.Cell(column: column, row: row)
-                                                Button(cell.name) {
-                                                    model.showsGrid = true
-                                                    model.show(cell)
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                                Toggle("Grid", systemImage: "squareshape.split.3x3", isOn: $model.showsGrid)
-                            }
-                            CategoryMenu(model: model)
-                            Toggle("Scale", systemImage: "ruler", isOn: $model.showsScale)
-                            Toggle("Markers", systemImage: "mappin.and.ellipse", isOn: $model.showsMarkers)
-                            Toggle("Marker Frames", systemImage: "rectangle.dashed", isOn: $model.showsMarkerFrames)
-                            Toggle("Debug Info", systemImage: "ladybug", isOn: $showsDebugInfo)
-                            Toggle("Simulate Offline", systemImage: "wifi.slash", isOn: $simulatesOffline)
-                        }
-                    }
-                }
+                .toolbar { toolbar }
         }
         .onChange(of: instance) {
             model = Self.makeModel(for: instance)
             favorites = Favorites(instance: instance.url)
+            routePreferences = RoutePreferences(instance: instance.url)
             model.favoriteLocationIDs = favorites.ids
         }
         .onChange(of: favorites.ids, initial: true) {
@@ -143,39 +133,279 @@ struct ContentView: View {
 }
 
 extension ContentView {
-    /// Shown while a location is selected and no other sheet is up; closing deselects.
-    private var showsDetails: Binding<Bool> {
-        Binding {
-            model.selectedLocation != nil && !showsSearch && !showsOfflineMap
-        } set: { isPresented in
-            if !isPresented {
+    /// What the bottom panel (an inspector on the Mac) shows, topmost first: a selected
+    /// location, a dropped pin, or directions. Like in Maps, closing a location's details
+    /// during directions goes back to the directions.
+    enum PanelKind: Hashable {
+        case details
+        case pin
+        case directions
+        case steps
+
+        var detents: Set<PresentationDetent> {
+            switch self {
+            case .details: [.height(230), .medium, .large]
+            case .pin: [.height(260)]
+            case .directions: [.height(320), .medium, .large]
+            case .steps: [.height(110)]
+            }
+        }
+
+        /// Up to which detent the map stays usable behind the sheet.
+        var interactiveDetent: PresentationDetent {
+            switch self {
+            case .details, .directions: .medium
+            case .pin, .steps: defaultDetent
+            }
+        }
+
+        var defaultDetent: PresentationDetent {
+            switch self {
+            case .details: .height(230)
+            case .pin: .height(260)
+            case .directions: .height(320)
+            case .steps: .height(110)
+            }
+        }
+    }
+
+    private var panelKind: PanelKind? {
+        if model.selectedLocation != nil { return .details }
+        if model.droppedPin != nil { return .pin }
+        if let directions = model.directions {
+            if case .step = directions.mode { return .steps }
+            return .directions
+        }
+        return nil
+    }
+
+    @ToolbarContentBuilder
+    private var toolbar: some ToolbarContent {
+        ToolbarItem(placement: .navigation) {
+            Button("Search", systemImage: "magnifyingglass") {
+                showsSearch = true
+            }
+            .keyboardShortcut("f")
+        }
+        ToolbarItem(placement: .navigation) {
+            Button("Directions", systemImage: "arrow.triangle.turn.up.right.diamond") {
                 model.selectedLocationID = nil
+                model.startDirections(to: nil, options: routePreferences.options)
+                endpointSearch = .destination
+            }
+            .keyboardShortcut("d")
+        }
+        ToolbarItemGroup {
+            Button("Zoom Out", systemImage: "minus.magnifyingglass") {
+                model.zoom(by: -1, animated: true)
+            }
+            .disabled(model.viewport.zoom <= model.minimumZoom)
+            Button("Zoom In", systemImage: "plus.magnifyingglass") {
+                model.zoom(by: 1, animated: true)
+            }
+            .disabled(model.viewport.zoom >= model.zoomRange.upperBound)
+        }
+        ToolbarItem(placement: .primaryAction) {
+            Menu("Options", systemImage: "ellipsis.circle") {
+                Picker("Instance", selection: $instance) {
+                    ForEach(Instance.known) { instance in
+                        Text(instance.name).tag(instance)
+                    }
+                }
+                Picker("Map Appearance", selection: $appearance) {
+                    Text("Automatic").tag(C3NavMapAppearance.automatic)
+                    Text("Light").tag(C3NavMapAppearance.light)
+                    Text("Dark").tag(C3NavMapAppearance.dark)
+                }
+                Button("Offline Map…", systemImage: "arrow.down.circle") {
+                    showsOfflineMap = true
+                }
+                if let grid = model.grid {
+                    Menu("Jump to Grid Square", systemImage: "scope") {
+                        ForEach(grid.columnBands) { column in
+                            Menu(column.label) {
+                                ForEach(grid.rowBands) { row in
+                                    let cell = MapSettings.Grid.Cell(column: column, row: row)
+                                    Button(cell.name) {
+                                        model.showsGrid = true
+                                        model.show(cell)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Toggle("Grid", systemImage: "squareshape.split.3x3", isOn: $model.showsGrid)
+                }
+                CategoryMenu(model: model)
+                Toggle("Scale", systemImage: "ruler", isOn: $model.showsScale)
+                Toggle("Markers", systemImage: "mappin.and.ellipse", isOn: $model.showsMarkers)
+                Toggle("Marker Frames", systemImage: "rectangle.dashed", isOn: $model.showsMarkerFrames)
+                Toggle("Debug Info", systemImage: "ladybug", isOn: $showsDebugInfo)
+                Toggle("Simulate Offline", systemImage: "wifi.slash", isOn: $simulatesOffline)
+            }
+        }
+    }
+
+    /// Whether other UI takes the panel's place.
+    private var isPanelCovered: Bool {
+        showsSearch || showsOfflineMap || endpointSearch != nil || choosingOnMap != nil
+    }
+
+    private var isInStepMode: Bool {
+        panelKind == .steps
+    }
+
+    @ViewBuilder
+    private var stepPager: some View {
+        if let directions = model.directions, case .step = directions.mode {
+            C3NavRouteStepPager(directions: directions)
+                .frame(maxWidth: 600)
+                .padding(.horizontal)
+                .padding(.top, 8)
+                .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { bottom in
+                    pagerBottom = bottom
+                    updateContentInsets()
+                }
+                .onDisappear {
+                    pagerBottom = 0
+                    updateContentInsets()
+                }
+                .transition(.move(edge: .top).combined(with: .opacity))
+        }
+    }
+
+    @ViewBuilder
+    private var chooseOnMapOverlay: some View {
+        if let role = choosingOnMap {
+            C3NavMapPointPicker(model: model, prompt: Text(role == .origin ? "Move the map to set the start" : "Move the map to set the destination"))
+                .overlay(alignment: .bottom) {
+                    HStack {
+                        Button("Cancel") {
+                            choosingOnMap = nil
+                        }
+                        .buttonStyle(.bordered)
+                        Button(role == .origin ? "Set Start" : "Set Destination") {
+                            if let point = model.centerPoint {
+                                pick(.point(point), as: role)
+                            }
+                            choosingOnMap = nil
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(model.centerPoint == nil)
+                    }
+                    .controlSize(.large)
+                    .padding()
+                    .background(.regularMaterial, in: .capsule)
+                    .padding(.bottom, 24)
+                }
+        }
+    }
+
+    /// Shown while there's something to show and no other sheet is up. Closing it closes
+    /// what it shows.
+    private var showsPanel: Binding<Bool> {
+        Binding {
+            panelKind != nil && !isPanelCovered
+        } set: { isPresented in
+            // Only closing it by hand closes what it shows, not hiding it for other UI.
+            guard !isPresented, !isPanelCovered else { return }
+            switch panelKind {
+            case .details: model.selectedLocationID = nil
+            case .pin: model.droppedPin = nil
+            case .directions, .steps: model.endDirections()
+            case nil: break
             }
         }
     }
 
     @ViewBuilder
-    private func detailSheet() -> some View {
-        if let location = model.selectedLocation {
-            LocationDetailSheet(location: location, model: model, favorites: favorites) { linked in
-                if linked.kind == .level {
-                    // Levels have no point to show; switch to them instead.
-                    model.selectedLevelID = linked.id
-                } else {
-                    model.select(linked)
+    private func panel() -> some View {
+        Group {
+            if let location = model.selectedLocation {
+                LocationDetailSheet(location: location, model: model, favorites: favorites) { linked in
+                    if linked.kind == .level {
+                        // Levels have no point to show; switch to them instead.
+                        model.selectedLevelID = linked.id
+                    } else {
+                        model.select(linked)
+                    }
+                } startDirections: {
+                    startDirections(to: location)
+                }
+            } else if let pin = model.droppedPin {
+                DroppedPinSheet(pin: pin, model: model) { role in
+                    use(pin, as: role)
+                }
+            } else if let directions = model.directions {
+                DirectionsSheet(directions: directions, preferences: routePreferences) { role in
+                    endpointSearch = role
                 }
             }
-            #if os(iOS)
-            .presentationDetents([.height(230), .medium, .large])
-            // Keep the map usable behind the small and medium sheet.
-            .presentationBackgroundInteraction(.enabled(upThrough: .medium))
-            // Tell the map what the sheet covers, so the selection stays visible above it.
-            .onGeometryChange(for: CGFloat.self) { proxy in
-                proxy.size.height + proxy.safeAreaInsets.bottom
-            } action: { height in
-                model.setContentInsets(EdgeInsets(top: 0, leading: 0, bottom: height, trailing: 0))
+        }
+        #if os(iOS)
+        .presentationDetents(panelKind?.detents ?? [.medium], selection: $panelDetent)
+        // Keep the map usable behind the small and medium sheet.
+        .presentationBackgroundInteraction(.enabled(upThrough: panelKind?.interactiveDetent ?? .medium))
+        .interactiveDismissDisabled(isInStepMode)
+        // Tell the map what the sheet covers, so the selection and route stay visible above it.
+        .onGeometryChange(for: CGFloat.self) { proxy in
+            proxy.size.height + proxy.safeAreaInsets.bottom
+        } action: { height in
+            // A dismissed sheet still reports its height while it slides away.
+            guard showsPanel.wrappedValue else { return }
+            panelHeight = height
+            updateContentInsets()
+        }
+        #endif
+    }
+
+    /// Tells the map what the panel and the step cards cover. While following the route,
+    /// the current step is framed again in what's left.
+    private func updateContentInsets() {
+        let insets = EdgeInsets(top: pagerBottom > 0 ? pagerBottom + 8 : 0, leading: 0, bottom: panelHeight, trailing: 0)
+        guard insets != model.contentInsets else { return }
+        model.setContentInsets(insets)
+        guard let directions = model.directions else { return }
+        if case .step = directions.mode {
+            directions.frame()
+        } else if let until = reframesRouteUntil, until > .now {
+            directions.frame()
+        }
+    }
+
+    // MARK: Directions
+
+    /// Directions to a location, asking where from.
+    private func startDirections(to location: Location) {
+        model.selectedLocationID = nil
+        model.startDirections(to: .location(location), options: routePreferences.options)
+        endpointSearch = .origin
+    }
+
+    /// Directions from or to a dropped pin, or a new start or destination for the
+    /// directions in progress.
+    private func use(_ pin: DroppedPoint, as role: C3NavDirections.EndpointRole) {
+        model.droppedPin = nil
+        if model.directions != nil {
+            pick(.point(pin), as: role)
+        } else {
+            model.startDirections(
+                to: role == .destination ? .point(pin) : nil,
+                from: role == .origin ? .point(pin) : nil,
+                options: routePreferences.options
+            )
+            if role == .origin {
+                routePreferences.addRecentOrigin(.point(pin))
             }
-            #endif
+            endpointSearch = role == .origin ? .destination : .origin
+        }
+    }
+
+    private func pick(_ endpoint: RouteEndpoint, as role: C3NavDirections.EndpointRole) {
+        let directions = model.directions ?? model.startDirections(to: nil, options: routePreferences.options)
+        directions.setEndpoint(endpoint, for: role)
+        if role == .origin {
+            routePreferences.addRecentOrigin(endpoint)
         }
     }
 
@@ -197,7 +427,9 @@ extension ContentView {
 
     /// Map data is stored on disk (the default), and requests can be failed on purpose.
     static func makeModel(for instance: Instance) -> C3NavMapModel {
-        C3NavMapModel(client: C3NavClient(baseURL: instance.url, session: OfflineSimulation.session))
+        let model = C3NavMapModel(client: C3NavClient(baseURL: instance.url, session: OfflineSimulation.session))
+        model.allowsDroppingPins = true
+        return model
     }
 }
 

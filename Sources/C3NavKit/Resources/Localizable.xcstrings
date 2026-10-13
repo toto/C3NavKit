@@ -51,6 +51,16 @@
         }
       }
     },
+    "Avoid": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vermeiden"
+          }
+        }
+      }
+    },
     "Cancel Download": {
       "localizations": {
         "de": {
@@ -61,12 +71,92 @@
         }
       }
     },
+    "Choose Destination": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ziel wählen"
+          }
+        }
+      }
+    },
+    "Choose Start": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Start wählen"
+          }
+        }
+      }
+    },
+    "Choose a Destination": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ziel wählen"
+          }
+        }
+      }
+    },
+    "Choose a Start": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Start wählen"
+          }
+        }
+      }
+    },
+    "Choose another place": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anderen Ort wählen"
+          }
+        }
+      }
+    },
+    "Continue on %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Weiter auf %@"
+          }
+        }
+      }
+    },
     "Delete Stored Tiles": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
             "value": "Gespeicherte Kacheln löschen"
+          }
+        }
+      }
+    },
+    "Directions Unavailable": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Route nicht verfügbar"
+          }
+        }
+      }
+    },
+    "Directions are shown once both places are set.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Route wird angezeigt, sobald Start und Ziel feststehen."
           }
         }
       }
@@ -121,6 +211,26 @@
         }
       }
     },
+    "Fast": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schnell"
+          }
+        }
+      }
+    },
+    "Fastest": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schnellste"
+          }
+        }
+      }
+    },
     "Favorite": {
       "localizations": {
         "de": {
@@ -131,12 +241,62 @@
         }
       }
     },
+    "Finding Route…": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Route wird gesucht …"
+          }
+        }
+      }
+    },
+    "From": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Von"
+          }
+        }
+      }
+    },
     "Map Unavailable": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
             "value": "Karte nicht verfügbar"
+          }
+        }
+      }
+    },
+    "Next Step": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nächster Schritt"
+          }
+        }
+      }
+    },
+    "No Route Found": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keine Route gefunden"
+          }
+        }
+      }
+    },
+    "Normal": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Normal"
           }
         }
       }
@@ -161,12 +321,72 @@
         }
       }
     },
+    "On the route": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Auf der Route"
+          }
+        }
+      }
+    },
     "Preparing…": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
             "value": "Wird vorbereitet …"
+          }
+        }
+      }
+    },
+    "Previous Step": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vorheriger Schritt"
+          }
+        }
+      }
+    },
+    "Route": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Route"
+          }
+        }
+      }
+    },
+    "Route ends here": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Route endet hier"
+          }
+        }
+      }
+    },
+    "Route starts here": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Route beginnt hier"
+          }
+        }
+      }
+    },
+    "Saved route from %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gespeicherte Route von %@"
           }
         }
       }
@@ -191,12 +411,52 @@
         }
       }
     },
+    "Shortest": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kürzeste"
+          }
+        }
+      }
+    },
+    "Slow": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Langsam"
+          }
+        }
+      }
+    },
+    "Step %lld of %lld": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schritt %1$lld von %2$lld"
+          }
+        }
+      }
+    },
     "Stored": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
             "value": "Gespeichert"
+          }
+        }
+      }
+    },
+    "Swap Start and Destination": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Start und Ziel tauschen"
           }
         }
       }
@@ -227,6 +487,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Kacheln"
+          }
+        }
+      }
+    },
+    "To": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nach"
           }
         }
       }
@@ -267,6 +537,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Aktualisierung verfügbar"
+          }
+        }
+      }
+    },
+    "Walking Speed": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gehgeschwindigkeit"
           }
         }
       }

@@ -63,6 +63,17 @@ public struct C3NavCache: Sendable {
         try await refresh(C3NavClient.Path.details(id), as: LocationDetails.self)
     }
 
+    // MARK: - Way types
+
+    public func cachedWayTypes() async -> [WayType]? {
+        await cached(C3NavClient.Path.wayTypes, as: [WayType].self)
+    }
+
+    /// The way types, if they changed since they were stored (or nothing was stored).
+    public func refreshedWayTypes() async throws -> [WayType]? {
+        try await refresh(C3NavClient.Path.wayTypes, as: [WayType].self)
+    }
+
     // MARK: - Plumbing
 
     /// The stored response for `path`, decoded. `nil` if missing or unreadable.

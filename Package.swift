@@ -20,7 +20,7 @@ let package = Package(
         .target(name: "C3NavCore", resources: [.process("Resources")]),
         .target(name: "C3NavKit", dependencies: ["C3NavCore"], resources: [.process("Resources")]),
         // A fake c3nav server for tests. Not part of any product.
-        .target(name: "C3NavTestSupport", dependencies: ["C3NavCore"], path: "Tests/C3NavTestSupport"),
+        .target(name: "C3NavTestSupport", dependencies: ["C3NavCore"], path: "Tests/C3NavTestSupport", resources: [.copy("Routing")]),
         .testTarget(name: "C3NavCoreTests", dependencies: ["C3NavCore", "C3NavTestSupport"]),
         .testTarget(name: "C3NavKitTests", dependencies: ["C3NavCore", "C3NavKit", "C3NavTestSupport"]),
     ]

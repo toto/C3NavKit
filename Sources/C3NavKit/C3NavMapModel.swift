@@ -61,8 +61,15 @@ public final class C3NavMapModel {
     /// Why locations couldn't be loaded. The map works without them, just without markers.
     public private(set) var locationsError: (any Error)?
     /// The location whose marker is highlighted and always shown. Tapping a marker
-    /// selects it; tapping the map elsewhere clears the selection.
-    public var selectedLocationID: Int?
+    /// selects it; tapping the map elsewhere clears the selection. Selecting a location
+    /// removes the ``droppedPin``.
+    public var selectedLocationID: Int? {
+        didSet {
+            if selectedLocationID != nil {
+                droppedPin = nil
+            }
+        }
+    }
     public var showsMarkers = true
     /// Which categories of locations get markers: all, only some groups ("just the WCs")
     /// or all but some ("no assemblies"). See ``filterGroups`` for the groups to offer and
@@ -125,6 +132,7 @@ public final class C3NavMapModel {
         let levelID: Int
         let zoomStep: Int
         let selectedID: Int?
+        let endpointIDs: [Int]
     }
 
     private struct FootprintKey: Hashable {
@@ -377,6 +385,7 @@ public final class C3NavMapModel {
             fitInitialBounds()
         }
         focusPendingLocation()
+        directions?.mapDidChange()
     }
 
     // MARK: - Search and selection
@@ -509,6 +518,102 @@ public final class C3NavMapModel {
         setViewport(target)
     }
 
+    // MARK: - Directions
+
+    /// The directions shown on the map, if any; see ``startDirections(to:from:options:)``.
+    public private(set) var directions: C3NavDirections?
+
+    /// Starts walking directions, replacing any in progress, and returns them. The route is
+    /// calculated once both endpoints are set; until then, let people pick the missing one.
+    ///
+    /// While directions are shown, the endpoints' markers are always shown, whatever the
+    /// ``locationFilter``, and tapping the map doesn't end them: call ``endDirections()``.
+    @discardableResult
+    public func startDirections(to destination: RouteEndpoint?, from origin: RouteEndpoint? = nil, options: RouteOptions = RouteOptions()) -> C3NavDirections {
+        directions?.cancel()
+        let directions = C3NavDirections(model: self, origin: origin, destination: destination, options: options)
+        self.directions = directions
+        return directions
+    }
+
+    /// Stops showing directions. The map stays where it is.
+    public func endDirections() {
+        directions?.cancel()
+        directions = nil
+    }
+
+    /// Computes routes for ``directions``, keeping them in ``store`` for offline use.
+    public var router: C3NavRouter {
+        C3NavRouter(client: client, store: store)
+    }
+
+    /// The IDs of the directions' endpoints that are locations.
+    private var directionsEndpointIDs: [Int] {
+        [directions?.origin, directions?.destination].compactMap { endpoint in
+            if case .location(let location) = endpoint { location.id } else { nil }
+        }
+    }
+
+    /// How the levels relate to the shown route, e.g. to mark them in a level picker.
+    public var routeLevelHighlights: [Int: LevelHighlight] {
+        guard let route = directions?.route else { return [:] }
+        var highlights = Dictionary(route.levelIDs.map { ($0, LevelHighlight.visited) }, uniquingKeysWith: { first, _ in first })
+        if let last = route.segments.last?.levelID {
+            highlights[last] = .destination
+        }
+        if let first = route.segments.first?.levelID {
+            highlights[first] = .origin
+        }
+        return highlights
+    }
+
+    /// Moves and zooms the map to show `rect` in the part of the view that isn't covered,
+    /// next to the map's controls.
+    func frame(_ rect: MapRect, padding: Double, maximumZoom: Double, animated: Bool) {
+        setViewport(viewport(fitting: rect, padding: padding, maximumZoom: maximumZoom, avoidingControls: true), animated: animated)
+    }
+
+    // MARK: Dropped pins
+
+    /// Whether a long press on the map (or a secondary click on the Mac) drops a pin; see
+    /// ``droppedPin``. Off by default.
+    public var allowsDroppingPins = false
+
+    /// A point the person picked on the map, e.g. to get directions from or to it. Tapping
+    /// the map elsewhere or selecting a location removes it. Dropping a pin deselects the
+    /// selected location.
+    public var droppedPin: DroppedPoint? {
+        didSet {
+            if droppedPin != nil {
+                selectedLocationID = nil
+            }
+        }
+    }
+
+    /// The point at a position in the view, on the selected level, as a pin to drop.
+    /// `nil` before the map is loaded, or on an intermediate level.
+    public func droppablePoint(at screenPoint: CGPoint) -> DroppedPoint? {
+        guard let manifest, let level = selectedLevel, !level.isIntermediate, viewSize != .zero else { return nil }
+        let point = presentedViewport().mapPoint(for: screenPoint, in: viewSize)
+        return DroppedPoint(point: point, level: level, grid: manifest.settings.grid)
+    }
+
+    /// The point under the center of the part of the map that isn't covered by your UI or
+    /// bars, on the selected level: where ``C3NavMapPointPicker`` shows its pin.
+    public var centerPoint: DroppedPoint? {
+        let insets = coveredInsets
+        return droppablePoint(at: CGPoint(
+            x: insets.leading + (viewSize.width - insets.leading - insets.trailing) / 2,
+            y: insets.top + (viewSize.height - insets.top - insets.bottom) / 2
+        ))
+    }
+
+    /// Called by ``C3NavMapView`` on a long press.
+    func dropPin(at screenPoint: CGPoint) {
+        guard allowsDroppingPins, let point = droppablePoint(at: screenPoint) else { return }
+        droppedPin = point
+    }
+
     // MARK: - Location details
 
     /// The stored details for a location, to show right away; see ``details(for:)``.
@@ -568,22 +673,29 @@ public final class C3NavMapModel {
         // and updates when markers or the selection change.
         var markers = markers(onLevel: levelID)
         let selectedID = selectedLocationID
-        let key = PlacementKey(levelID: levelID, zoomStep: Int((zoom * 10).rounded(.down)), selectedID: selectedID)
+        let endpointIDs = directionsEndpointIDs
+        let key = PlacementKey(levelID: levelID, zoomStep: Int((zoom * 10).rounded(.down)), selectedID: selectedID, endpointIDs: endpointIDs)
         if let cached = placementCache[key] {
             return cached
         }
 
-        // The selected location is always shown: give it a marker if it has none (like
-        // locations c3nav doesn't label), and show it as a pin, as a selected label would
-        // look like any other.
-        if let selectedID, !markers.contains(where: { $0.id == selectedID }),
-           let catalog = locations, let location = catalog.location(id: selectedID),
-           location.point?.levelID == levelID, var marker = MapMarker(anyLocation: location, catalog: catalog) {
-            marker.isFavorite = favoriteLocationIDs.contains(selectedID)
-            markers.append(marker)
+        // The selected location and the directions' endpoints are always shown: give them
+        // a marker if they have none (like locations c3nav doesn't label, or ones the
+        // filter leaves out), and show them as pins, as a selected label would look like
+        // any other.
+        for id in [selectedID].compactMap(\.self) + endpointIDs where !markers.contains(where: { $0.id == id }) {
+            if let catalog = locations, let location = catalog.location(id: id),
+               location.point?.levelID == levelID, var marker = MapMarker(anyLocation: location, catalog: catalog) {
+                marker.isFavorite = favoriteLocationIDs.contains(id)
+                marker.minZoom = -10
+                marker.maxZoom = 10
+                markers.append(marker)
+            }
         }
-        if let index = markers.firstIndex(where: { $0.id == selectedID }), markers[index].style == .label {
-            markers[index].style = .pin
+        for id in [selectedID].compactMap(\.self) + endpointIDs {
+            if let index = markers.firstIndex(where: { $0.id == id }), markers[index].style == .label {
+                markers[index].style = .pin
+            }
         }
 
         let footprints = Dictionary(
@@ -808,7 +920,7 @@ public final class C3NavMapModel {
     /// The viewport fitting `rect` into the part of the view that isn't covered by
     /// ``contentInsets`` or the safe area (or, if asked, the map's controls), as far as
     /// the zoom limits allow.
-    private func viewport(fitting rect: MapRect, padding: Double, maximumZoom: Double = .infinity, avoidingControls: Bool = false) -> MapViewport {
+    func viewport(fitting rect: MapRect, padding: Double, maximumZoom: Double = .infinity, avoidingControls: Bool = false) -> MapViewport {
         var insets = coveredInsets
         if avoidingControls {
             let framing = framingInsets
@@ -911,6 +1023,7 @@ public final class C3NavMapModel {
             viewport = constrained(viewport)
         }
         focusPendingLocation()
+        directions?.mapDidChange()
     }
 
     /// Called by ``C3NavMapView`` whenever its safe area changes.

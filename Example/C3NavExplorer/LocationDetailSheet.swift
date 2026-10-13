@@ -9,6 +9,8 @@ struct LocationDetailSheet: View {
     let favorites: Favorites
     /// Selects a location linked from the details, e.g. the space an area is in.
     let select: (Location) -> Void
+    /// Starts walking directions to the location.
+    let startDirections: () -> Void
 
     @State private var details: LocationDetails?
     @State private var error: (any Error)?
@@ -18,6 +20,12 @@ struct LocationDetailSheet: View {
             List {
                 Section {
                     C3NavLocationHeader(location: location, model: model)
+                    Button(action: startDirections) {
+                        Label("Directions", systemImage: "figure.walk")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.large)
                     HStack {
                         let isFavorite = favorites.contains(location)
                         Button {

@@ -6,6 +6,8 @@ struct LevelPicker: View {
     /// Top floor first.
     let levels: [Level]
     @Binding var selection: Int?
+    /// Levels a route passes through, to mark them.
+    var highlights: [Int: LevelHighlight] = [:]
     /// Called when the selected level is tapped again.
     var onReselect: () -> Void = {}
 
@@ -25,10 +27,17 @@ struct LevelPicker: View {
                         .foregroundStyle(isSelected ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
                         .frame(width: 44, height: 44)
                         .background(isSelected ? AnyShapeStyle(.tint) : AnyShapeStyle(.clear))
+                        .overlay(alignment: .leading) {
+                            if let highlight = highlights[level.id] {
+                                RouteLevelMark(highlight: highlight, isSelected: isSelected)
+                                    .padding(.leading, 5)
+                            }
+                        }
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(level.title)
+                .accessibilityValue(highlights[level.id].map(RouteLevelMark.accessibilityValue) ?? Text(verbatim: ""))
                 .accessibilityAddTraits(isSelected ? .isSelected : [])
 
                 if level.id != levels.last?.id {
@@ -43,6 +52,38 @@ struct LevelPicker: View {
     }
 }
 
+/// Marks a level the route passes through: a dot, a ring where it starts, and a filled
+/// dot with a ring where it ends.
+private struct RouteLevelMark: View {
+    let highlight: LevelHighlight
+    let isSelected: Bool
+
+    var body: some View {
+        let color = isSelected ? AnyShapeStyle(.white) : AnyShapeStyle(.tint)
+        Group {
+            switch highlight {
+            case .visited:
+                Circle().fill(color).frame(width: 5, height: 5)
+            case .origin:
+                Circle().strokeBorder(color, lineWidth: 1.5).frame(width: 8, height: 8)
+            case .destination:
+                Circle().fill(color).frame(width: 4, height: 4)
+                    .padding(2)
+                    .overlay { Circle().strokeBorder(color, lineWidth: 1.5) }
+            }
+        }
+        .frame(width: 8, height: 8)
+    }
+
+    static func accessibilityValue(_ highlight: LevelHighlight) -> Text {
+        switch highlight {
+        case .visited: Text("On the route", bundle: .module)
+        case .origin: Text("Route starts here", bundle: .module)
+        case .destination: Text("Route ends here", bundle: .module)
+        }
+    }
+}
+
 #Preview {
     LevelPicker(
         levels: [
@@ -50,7 +91,8 @@ struct LevelPicker: View {
             Level(id: 2, slug: "level-1", title: "Level 1", shortLabel: "1", levelIndex: "1", baseAltitude: 18.6),
             Level(id: 1, slug: "level-0", title: "Level 0", shortLabel: "0", levelIndex: "0", baseAltitude: 13.2),
         ],
-        selection: .constant(2)
+        selection: .constant(2),
+        highlights: [1: .origin, 2: .visited, 3: .destination]
     )
     .padding()
 }
