@@ -9,6 +9,49 @@ struct TileImage: @unchecked Sendable {
     let cgImage: CGImage
 }
 
+/// A tile as served, still encoded: a fraction of its decoded size, and all it takes to draw
+/// it again in the other appearance.
+final class TileSource: Sendable {
+    let data: Data
+
+    init(data: Data) {
+        self.data = data
+    }
+}
+
+/// Lets a few tasks at a time do something that needs a lot of memory, like decoding and
+/// recoloring tiles, while the others wait their turn.
+@MainActor
+final class TileRenderSlots {
+    let limit: Int
+    private var running = 0
+    private var waiting: [CheckedContinuation<Void, Never>] = []
+
+    init(limit: Int) {
+        self.limit = limit
+    }
+
+    /// Whether a task holds a slot, e.g. for tests.
+    var inUse: Int { running }
+
+    func acquire() async {
+        guard running >= limit else {
+            running += 1
+            return
+        }
+        // The slot is handed over by `release()`.
+        await withCheckedContinuation { waiting.append($0) }
+    }
+
+    func release() {
+        if waiting.isEmpty {
+            running -= 1
+        } else {
+            waiting.removeFirst().resume()
+        }
+    }
+}
+
 /// Loads, decodes and keeps tile images for the map view: from memory, the store, then
 /// the network; see ``C3NavTileLoader``.
 @MainActor
@@ -17,8 +60,11 @@ final class TileStore {
     /// The images to draw: the tiles as served, or recolored if ``isDark``.
     private(set) var images: [TileCoordinate: TileImage] = [:]
 
-    /// The tiles as served, to recolor from when ``isDark`` changes.
-    @ObservationIgnored private var sources: [TileCoordinate: TileImage] = [:]
+    /// The tiles as served, encoded, to draw them again when ``isDark`` changes. Keeping
+    /// them decoded would double the memory of the dark map.
+    @ObservationIgnored private(set) var sources: [TileCoordinate: TileSource] = [:]
+    /// Decoding and recoloring need a full bitmap each, so only a few run at once.
+    @ObservationIgnored let renderSlots = TileRenderSlots(limit: 4)
 
     /// The map version each tile in memory was confirmed at. `.some(nil)`: while the
     /// version was unknown.
@@ -28,8 +74,8 @@ final class TileStore {
     @ObservationIgnored private var retryDates: [TileCoordinate: Date] = [:]
     @ObservationIgnored private var lastRequested: [TileCoordinate] = []
     @ObservationIgnored let loader: C3NavTileLoader
-    /// Soft limit on decoded images kept in memory.
-    @ObservationIgnored var capacity = 512
+    /// Soft limit on decoded images kept in memory: about 64 MB of 256 px tiles.
+    @ObservationIgnored var capacity = 256
     static let retryDelay: TimeInterval = 30
 
     /// The current map version. When it changes, tiles on screen are re-checked.
@@ -82,16 +128,15 @@ final class TileStore {
             defer { inFlight.remove(tile) }
             // Show a stored tile right away; done if it's from the current map version.
             if images[tile] == nil, let stored = await loader.stored(tile, mapVersion: version),
-               let image = await Self.decode(stored.data) {
-                show(image, for: tile)
+               await show(stored.data, for: tile) {
                 if stored.isCurrent {
                     checkedVersions[tile] = version
                     return
                 }
             }
             do {
-                if let data = try await loader.refresh(tile, mapVersion: version), let image = await Self.decode(data) {
-                    show(image, for: tile)
+                if let data = try await loader.refresh(tile, mapVersion: version) {
+                    await show(data, for: tile)
                 }
                 checkedVersions[tile] = version
                 retryDates[tile] = nil
@@ -102,24 +147,36 @@ final class TileStore {
         }
     }
 
-    private func show(_ source: TileImage, for tile: TileCoordinate) {
+    /// Decodes a tile as served and shows it, recolored if ``isDark``. False if it couldn't
+    /// be decoded.
+    @discardableResult
+    private func show(_ data: Data, for tile: TileCoordinate) async -> Bool {
+        let source = TileSource(data: data)
+        let isDark = isDark
+        await renderSlots.acquire()
+        defer { renderSlots.release() }
+        guard let image = await Self.render(source.data, isDark: isDark) else { return false }
         sources[tile] = source
-        restyle(tile)
+        images[tile] = image
+        // The appearance changed meanwhile: this one shows until the tile is drawn again.
+        if self.isDark != isDark {
+            restyle(tile)
+        }
+        return true
     }
 
-    /// Puts the tile's image for the current ``isDark`` into ``images``.
+    /// Draws the tile again for the current ``isDark``; until then it keeps its look.
     private func restyle(_ tile: TileCoordinate) {
         guard let source = sources[tile] else { return }
-        guard isDark else {
-            images[tile] = source
-            return
-        }
+        let isDark = isDark
         Task {
-            let recolored = await Self.recolor(source)
-            // Unless the tile or the appearance changed in the meantime.
-            if isDark, sources[tile]?.cgImage === source.cgImage {
-                images[tile] = recolored ?? source
-            }
+            await renderSlots.acquire()
+            defer { renderSlots.release() }
+            // Gone, replaced or restyled again while waiting: nothing to do.
+            guard sources[tile] === source, self.isDark == isDark else { return }
+            guard let image = await Self.render(source.data, isDark: isDark),
+                  sources[tile] === source, self.isDark == isDark else { return }
+            images[tile] = image
         }
     }
 
@@ -134,16 +191,13 @@ final class TileStore {
         }
     }
 
+    /// The tile as served, decoded, and recolored for the dark map if `isDark`.
     @concurrent
-    nonisolated private static func decode(_ data: Data) async -> TileImage? {
+    nonisolated private static func render(_ data: Data, isDark: Bool) async -> TileImage? {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil),
               let image = CGImageSourceCreateImageAtIndex(source, 0, nil)
         else { return nil }
-        return TileImage(cgImage: image)
-    }
-
-    @concurrent
-    nonisolated private static func recolor(_ image: TileImage) async -> TileImage? {
-        image.cgImage.recoloredForDarkMap().map(TileImage.init)
+        guard isDark else { return TileImage(cgImage: image) }
+        return image.recoloredForDarkMap().map(TileImage.init)
     }
 }
