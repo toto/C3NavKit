@@ -278,6 +278,7 @@ public struct C3NavRouteStepCard: View {
 public struct C3NavRouteStepPager: View {
     let directions: C3NavDirections
     @State private var scrolledIndex: Int?
+    @Environment(\.c3navOverlayMaterial) private var material
 
     public init(directions: C3NavDirections) {
         self.directions = directions
@@ -313,7 +314,7 @@ public struct C3NavRouteStepPager: View {
                 }
                 #endif
             }
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20))
+            .background(material, in: RoundedRectangle(cornerRadius: 20))
             .shadow(color: .black.opacity(0.15), radius: 6, y: 2)
             .onAppear { scrolledIndex = current }
             // Swiped to another card: show that step.
