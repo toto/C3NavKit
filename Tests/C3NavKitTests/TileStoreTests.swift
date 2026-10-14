@@ -90,12 +90,64 @@ struct TileStoreTests {
         #expect(firstPixel(of: tiles.images[tile]) == expected)
 
         tiles.isDark = false
+        await waitUntil { firstPixel(of: tiles.images[tile]) == 128 }
         #expect(firstPixel(of: tiles.images[tile]) == 128)
 
         tiles.isDark = true
         await waitUntil { firstPixel(of: tiles.images[tile]) == expected }
         #expect(firstPixel(of: tiles.images[tile]) == expected)
         #expect(server.tileRequests.count == 1)
+    }
+
+    @Test func keepsTilesAsServedNotDecoded() async {
+        let tiles = makeTileStore(mapVersion: "v1")
+        tiles.isDark = true
+        tiles.request([tile])
+        await waitUntil { tiles.images[tile] != nil }
+        // The original is kept encoded, next to the recolored image only.
+        let served = await tiles.loader.stored(tile, mapVersion: "v1")?.data
+        #expect(served != nil)
+        #expect(tiles.sources[tile]?.data == served)
+    }
+
+    @Test func quickAppearanceChangesEndInTheLastOne() async {
+        let expected = UInt8((TilePalette.dark(SRGBColor(red: 128 / 255, green: 128 / 255, blue: 128 / 255)).red * 255).rounded())
+        let tiles = makeTileStore(mapVersion: "v1")
+        tiles.request([tile])
+        await waitUntil { tiles.images[tile] != nil }
+
+        tiles.isDark = true
+        tiles.isDark = false
+        tiles.isDark = true
+        await waitUntil { firstPixel(of: tiles.images[tile]) == expected && tiles.renderSlots.inUse == 0 }
+        try? await Task.sleep(for: .milliseconds(50))
+        #expect(firstPixel(of: tiles.images[tile]) == expected)
+    }
+
+    @MainActor
+    private final class SlotUse {
+        var finished = 0
+        var mostAtOnce = 0
+    }
+
+    @Test func rendersAFewTilesAtATime() async {
+        let slots = TileRenderSlots(limit: 2)
+        let use = SlotUse()
+        let tasks = (0..<6).map { _ in
+            Task { @MainActor in
+                await slots.acquire()
+                use.mostAtOnce = max(use.mostAtOnce, slots.inUse)
+                try? await Task.sleep(for: .milliseconds(5))
+                use.finished += 1
+                slots.release()
+            }
+        }
+        for task in tasks {
+            await task.value
+        }
+        #expect(use.finished == 6)
+        #expect(use.mostAtOnce == 2)
+        #expect(slots.inUse == 0)
     }
 
     @Test func recoloringKeepsSizeAndTransparency() throws {
