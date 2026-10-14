@@ -20,6 +20,7 @@ import SwiftUI
 public struct C3NavMapPointPicker: View {
     let model: C3NavMapModel
     let prompt: Text
+    @Environment(\.c3navOverlayMaterial) private var material
 
     public init(model: C3NavMapModel, prompt: Text) {
         self.model = model
@@ -51,7 +52,7 @@ public struct C3NavMapPointPicker: View {
                 .font(.subheadline.weight(.medium))
                 .padding(.horizontal, 14)
                 .padding(.vertical, 8)
-                .background(.regularMaterial, in: Capsule())
+                .background(material, in: Capsule())
                 .shadow(radius: 2)
                 .padding(.top, 8)
                 .allowsHitTesting(false)

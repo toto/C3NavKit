@@ -276,7 +276,9 @@ elevators, …) for the options.
 
 The map draws the route on the selected level, beneath the markers, with badges where it
 changes levels (tap to go there), and marks the route's levels in the level picker. Change
-its color and width with `.c3navRouteStyle(_:)`. The start and destination always get a
+its color and width with `.c3navRouteStyle(_:)`. The step cards and the Choose on Map
+prompt float over the map on `.regularMaterial`; change it with
+`.c3navOverlayMaterial(_:)`, e.g. to `.thickMaterial`. The start and destination always get a
 marker, whatever the `locationFilter`. Tell the model what your sheets and the step pager
 cover (`setContentInsets`) so routes and steps are framed in the rest; call
 `directions.frame()` to frame them again, e.g. after resizing a sheet.
