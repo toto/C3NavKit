@@ -16,6 +16,11 @@ public struct C3NavMapView: View {
     @Environment(\.displayScale) private var displayScale
     @Environment(\.c3navMapAppearance) private var appearance
     @Environment(\.colorScheme) private var interfaceColorScheme
+    /// Where folds run through the map, e.g. on a foldable phone.
+    @State private var folds: [CGRect] = []
+    /// Where the controls are: the map's safe area.
+    @State private var safeAreaSize = CGSize.zero
+    @State private var levelPickerWidth: CGFloat = 0
 
     public init(model: C3NavMapModel) {
         self.model = model
@@ -62,7 +67,7 @@ public struct C3NavMapView: View {
         // selections out from under them.
         .ignoresSafeArea(.container)
         // Controls stay inside the safe area.
-        .overlay(alignment: .topTrailing) {
+        .overlay(alignment: levelPickerEdge == .leading ? .topLeading : .topTrailing) {
             if let manifest = model.manifest {
                 LevelPicker(levels: manifest.selectableLevels, selection: $model.selectedLevelID, highlights: model.routeLevelHighlights) {
                     model.showVenue()
@@ -70,9 +75,20 @@ public struct C3NavMapView: View {
                     .padding()
                     // The venue is framed next to the picker, not beneath it.
                     .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
-                        model.updateControlInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: width))
+                        levelPickerWidth = width
+                        updateControlInsets()
                     }
             }
+        }
+        .onGeometryChange(for: [CGRect].self) { proxy in
+            Self.folds(in: proxy)
+        } action: { folds in
+            self.folds = folds
+            updateControlInsets()
+        }
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { size in
+            safeAreaSize = size
+            updateControlInsets()
         }
         .onGeometryChange(for: EdgeInsets.self) { $0.safeAreaInsets } action: { insets in
             model.updateSafeAreaInsets(insets)
@@ -81,6 +97,36 @@ public struct C3NavMapView: View {
             await model.load()
         }
         .environment(\.colorScheme, colorScheme)
+    }
+
+    // MARK: - Level picker
+
+    /// The picker is on the trailing side, unless the map is next to a fold: through it, or at its
+    /// edge, e.g. with another app on the other side of the fold.
+    private var levelPickerEdge: HorizontalEdge {
+        // A point more, for a fold right at the edge.
+        let map = CGRect(origin: .zero, size: safeAreaSize).insetBy(dx: -1, dy: -1)
+        return folds.contains { $0.intersects(map) } ? .leading : .trailing
+    }
+
+    /// The venue is framed next to the picker, not beneath it.
+    private func updateControlInsets() {
+        model.updateControlInsets(levelPickerEdge == .leading
+            ? EdgeInsets(top: 0, leading: levelPickerWidth, bottom: 0, trailing: 0)
+            : EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: levelPickerWidth))
+    }
+
+    /// The folds of the display within `proxy`'s frame, in its coordinates.
+    nonisolated private static func folds(in proxy: GeometryProxy) -> [CGRect] {
+        #if os(iOS) && !targetEnvironment(macCatalyst)
+        if #available(iOS 27.1, *) {
+            // Also while the device is open flat, when the regions are inactive: the crease is
+            // still there.
+            return proxy.reservedRegions(kind: .division, options: .includeInactive)
+                .map(\.frame)
+        }
+        #endif
+        return []
     }
 
     // MARK: - Tiles and markers
