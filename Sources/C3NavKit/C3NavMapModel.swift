@@ -67,9 +67,13 @@ public final class C3NavMapModel {
         didSet {
             if selectedLocationID != nil {
                 droppedPin = nil
+                locationSelectionCount += 1
             }
         }
     }
+    /// Counts each time a location is selected, also the one already selected again, e.g. by
+    /// tapping its marker once more: to bring its details back to the front.
+    public private(set) var locationSelectionCount = 0
     public var showsMarkers = true
     /// Which categories of locations get markers: all, only some groups ("just the WCs")
     /// or all but some ("no assemblies"). See ``filterGroups`` for the groups to offer and
