@@ -99,6 +99,7 @@ private struct RouteLevelMark: View {
 
 extension EnvironmentValues {
     @Entry var c3navShowsLevelPicker = true
+    @Entry var c3navLevelPickerEdge: HorizontalEdge? = nil
 }
 
 extension View {
@@ -106,5 +107,12 @@ extension View {
     /// where a location is. The map stays on its ``C3NavMapModel/selectedLevelID``.
     public func c3navLevelPickerHidden(_ hidden: Bool = true) -> some View {
         environment(\.c3navShowsLevelPicker, !hidden)
+    }
+
+    /// Puts the level picker of ``C3NavMapView``s on one side of the map, e.g. the leading one
+    /// when the map is next to another pane. With `nil`, the default, it is on the trailing side,
+    /// or on the leading one next to a fold.
+    public func c3navLevelPickerEdge(_ edge: HorizontalEdge?) -> some View {
+        environment(\.c3navLevelPickerEdge, edge)
     }
 }
