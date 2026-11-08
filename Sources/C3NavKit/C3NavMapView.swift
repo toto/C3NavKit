@@ -17,6 +17,7 @@ public struct C3NavMapView: View {
     @Environment(\.c3navMapAppearance) private var appearance
     @Environment(\.colorScheme) private var interfaceColorScheme
     @Environment(\.c3navShowsLevelPicker) private var showsLevelPicker
+    @Environment(\.c3navLevelPickerEdge) private var preferredLevelPickerEdge
     /// Where folds run through the map, e.g. on a foldable phone.
     @State private var folds: [CGRect] = []
     /// Where the controls are: the map's safe area.
@@ -102,9 +103,11 @@ public struct C3NavMapView: View {
 
     // MARK: - Level picker
 
-    /// The picker is on the trailing side, unless the map is next to a fold: through it, or at its
-    /// edge, e.g. with another app on the other side of the fold.
+    /// The picker is on the edge set with ``SwiftUICore/View/c3navLevelPickerEdge(_:)``. By default
+    /// it is on the trailing side, unless the map is next to a fold: through it, or at its edge,
+    /// e.g. with another app on the other side of the fold.
     private var levelPickerEdge: HorizontalEdge {
+        if let preferredLevelPickerEdge { return preferredLevelPickerEdge }
         // A point more, for a fold right at the edge.
         let map = CGRect(origin: .zero, size: safeAreaSize).insetBy(dx: -1, dy: -1)
         return folds.contains { $0.intersects(map) } ? .leading : .trailing
