@@ -16,6 +16,7 @@ public struct C3NavMapView: View {
     @Environment(\.displayScale) private var displayScale
     @Environment(\.c3navMapAppearance) private var appearance
     @Environment(\.colorScheme) private var interfaceColorScheme
+    @Environment(\.c3navShowsLevelPicker) private var showsLevelPicker
     /// Where folds run through the map, e.g. on a foldable phone.
     @State private var folds: [CGRect] = []
     /// Where the controls are: the map's safe area.
@@ -68,7 +69,7 @@ public struct C3NavMapView: View {
         .ignoresSafeArea(.container)
         // Controls stay inside the safe area.
         .overlay(alignment: levelPickerEdge == .leading ? .topLeading : .topTrailing) {
-            if let manifest = model.manifest {
+            if showsLevelPicker, let manifest = model.manifest {
                 LevelPicker(levels: manifest.selectableLevels, selection: $model.selectedLevelID, highlights: model.routeLevelHighlights) {
                     model.showVenue()
                 }

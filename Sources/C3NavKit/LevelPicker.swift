@@ -96,3 +96,15 @@ private struct RouteLevelMark: View {
     )
     .padding()
 }
+
+extension EnvironmentValues {
+    @Entry var c3navShowsLevelPicker = true
+}
+
+extension View {
+    /// Hides the level picker of ``C3NavMapView``s, e.g. for a small map that only shows
+    /// where a location is. The map stays on its ``C3NavMapModel/selectedLevelID``.
+    public func c3navLevelPickerHidden(_ hidden: Bool = true) -> some View {
+        environment(\.c3navShowsLevelPicker, !hidden)
+    }
+}
