@@ -53,6 +53,7 @@ shown; it holds the camera, selection, loaded data and downloads.
 | `BGTaskSchedulerPermittedIdentifiers`: `<your bundle ID>.offline.*` | Offline downloads continuing in the background (iOS) | Info.plist; any prefix starting with your bundle ID works, it must end in `.*` |
 | `UIBackgroundModes`: `processing` | Same | Info.plist, or *Signing & Capabilities ▸ Background Modes ▸ Background processing* |
 | `NSLocationWhenInUseUsageDescription` | Only with iBeacon positioning (`C3NavBeaconPositioning`) | Info.plist, e.g. "Finds where you are at the venue with its Bluetooth beacons." |
+| `NSLocationTemporaryUsageDescriptionDictionary` | Same, to ask for precise location when people allowed approximate location only (`fullAccuracyPurposeKey`) | Info.plist: your purpose key and why, e.g. "Beacons can only be found with your precise location." |
 
 Nothing else is needed: c3nav is reached over HTTPS, and no location or other permissions
 are requested unless you start iBeacon positioning.
@@ -351,6 +352,17 @@ circle as large as the position's `precision` (how far off it may be), beneath t
 markers. On other levels both are faded. New positions glide there. `showUserPosition()`
 switches to its level and frames the circle. Change the color, dot size and opacities
 with `.c3navUserPositionStyle(_:)`. Any position works, not only ones from beacons.
+
+**Precise location.** CoreLocation finds no beacons with approximate location. Set
+`fullAccuracyPurposeKey` to a key of your Info.plist's
+`NSLocationTemporaryUsageDescriptionDictionary`, and positioning asks for precise location
+for the app session when people allowed approximate location only. Without it, or if they
+decline, it fails with `Failure.preciseLocationOff` and `state` is `.reducedAccuracy`.
+
+**Directions from or to the position.** `RouteEndpoint.userPosition(position)` is titled
+"My Location" and routes from or to where c3nav put the device. It's a snapshot that
+doesn't follow the device, and its `reference` is `nil`, so it isn't kept with recent
+endpoints.
 
 **Your own location manager.** If your app already has a `CLLocationManager`, e.g. for
 its own location access flow, pass it:

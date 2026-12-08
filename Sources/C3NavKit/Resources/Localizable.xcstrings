@@ -351,6 +351,16 @@
         }
       }
     },
+    "Precise location is off. Turn it on in Settings to find your position.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der genaue Standort ist aus. Schalte ihn in den Einstellungen ein, um deine Position zu finden."
+          }
+        }
+      }
+    },
     "Preparing…": {
       "localizations": {
         "de": {

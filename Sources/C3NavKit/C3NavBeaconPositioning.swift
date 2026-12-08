@@ -12,6 +12,10 @@ import CoreLocation
 /// `NSLocationWhenInUseUsageDescription` in your Info.plist, works while your app is in
 /// the foreground, and only on iOS (Macs rarely can range beacons, and visionOS can't).
 ///
+/// CoreLocation reports no beacons with approximate location. Set
+/// ``fullAccuracyPurposeKey`` to ask for precise location when people allowed approximate
+/// location only.
+///
 /// ```swift
 /// @State private var positioning = C3NavBeaconPositioning(client: model.client)
 ///
@@ -36,6 +40,8 @@ public final class C3NavBeaconPositioning {
         case waitingForAuthorization
         /// Location access is denied or restricted.
         case denied
+        /// People allowed approximate location only, which can't range beacons.
+        case reducedAccuracy
         /// The device can't range beacons.
         case unavailable
         /// Ranging beacons for a ``requestPosition(scanDuration:)``.
@@ -47,12 +53,16 @@ public final class C3NavBeaconPositioning {
     /// Why ``requestPosition(scanDuration:)`` couldn't ask c3nav.
     public enum Failure: Error, Hashable, Sendable, LocalizedError {
         case locationAccessDenied
+        /// People allowed approximate location only, and didn't allow precise location
+        /// when asked (with ``C3NavBeaconPositioning/fullAccuracyPurposeKey``).
+        case preciseLocationOff
         case unavailable
         case noBeaconsInRange
 
         public var errorDescription: String? {
             switch self {
             case .locationAccessDenied: String(localized: "Location access is off. Allow it in Settings to find your position.", bundle: .module)
+            case .preciseLocationOff: String(localized: "Precise location is off. Turn it on in Settings to find your position.", bundle: .module)
             case .unavailable: String(localized: "This device can't search for beacons.", bundle: .module)
             case .noBeaconsInRange: String(localized: "No beacons are in range.", bundle: .module)
             }
@@ -67,6 +77,10 @@ public final class C3NavBeaconPositioning {
     /// How long a position is kept when c3nav can't find a newer one, e.g. while no beacon
     /// is in range for a moment.
     public var positionLifetime: Duration = .seconds(60)
+    /// A key of your Info.plist's `NSLocationTemporaryUsageDescriptionDictionary`, to ask
+    /// for precise location for the app session when people allowed approximate location
+    /// only. Without it, positioning fails with ``Failure/preciseLocationOff`` then.
+    public var fullAccuracyPurposeKey: String?
 
     public private(set) var state: State = .stopped
     /// Where c3nav last put the device, or `nil` if it couldn't for ``positionLifetime``.
@@ -318,7 +332,20 @@ public final class C3NavBeaconPositioning {
             await waitForAuthorization()
             try Task.checkCancellation()
         }
-        guard ranger.authorization == .authorized else {
+        if ranger.authorization == .reducedAccuracy, let fullAccuracyPurposeKey {
+            if state != .running {
+                state = .waitingForAuthorization
+            }
+            await ranger.requestFullAccuracy(purposeKey: fullAccuracyPurposeKey)
+            try Task.checkCancellation()
+        }
+        switch ranger.authorization {
+        case .authorized:
+            break
+        case .reducedAccuracy:
+            state = .reducedAccuracy
+            throw Failure.preciseLocationOff
+        case .notDetermined, .denied:
             state = .denied
             throw Failure.locationAccessDenied
         }
@@ -365,13 +392,14 @@ public final class C3NavBeaconPositioning {
             waiters.values.forEach { $0.resume() }
             if ranger.authorization == .authorized {
                 // Allowed in Settings after being denied.
-                if isContinuous, state == .denied {
+                if isContinuous, state == .denied || state == .reducedAccuracy {
                     startLoop()
                 }
             } else if isContinuous {
+                // Also when temporary precise location ends.
                 loop?.cancel()
                 loop = nil
-                state = .denied
+                state = ranger.authorization == .reducedAccuracy ? .reducedAccuracy : .denied
             }
         case .ranged(let measurements):
             guard rangingUsers > 0 else { return }
@@ -387,6 +415,8 @@ public final class C3NavBeaconPositioning {
 enum BeaconRangingAuthorization: Hashable, Sendable {
     case notDetermined
     case denied
+    /// Approximate location only: CoreLocation ranges no beacons.
+    case reducedAccuracy
     case authorized
 }
 
@@ -403,6 +433,8 @@ protocol BeaconRanger: AnyObject {
     var authorization: BeaconRangingAuthorization { get }
     var events: (@MainActor (BeaconRangingEvent) -> Void)? { get set }
     func requestAuthorization()
+    /// Asks for precise location for the app session; returns once people answered.
+    func requestFullAccuracy(purposeKey: String) async
     func startRanging(_ uuids: [UUID])
     func stopRanging(_ uuids: [UUID])
 }
@@ -425,6 +457,7 @@ final class SimulatedBeaconRanger: BeaconRanger {
     var isRanging: Bool { reports != nil }
 
     func requestAuthorization() {}
+    func requestFullAccuracy(purposeKey: String) async {}
 
     func startRanging(_ uuids: [UUID]) {
         guard reports == nil else { return }
@@ -485,13 +518,23 @@ final class CoreLocationBeaconRanger: BeaconRanger {
         switch manager.authorizationStatus {
         case .notDetermined: .notDetermined
         case .restricted, .denied: .denied
-        default: .authorized
+        default: manager.accuracyAuthorization == .fullAccuracy ? .authorized : .reducedAccuracy
         }
     }
 
     func requestAuthorization() {
         installProxy()
         manager.requestWhenInUseAuthorization()
+    }
+
+    func requestFullAccuracy(purposeKey: String) async {
+        installProxy()
+        // Calls back once people answered, also when nothing changed, unlike the delegate.
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            manager.requestTemporaryFullAccuracyAuthorization(withPurposeKey: purposeKey) { _ in
+                continuation.resume()
+            }
+        }
     }
 
     func startRanging(_ uuids: [UUID]) {
@@ -580,6 +623,7 @@ final class UnavailableBeaconRanger: BeaconRanger {
     var isAvailable: Bool { false }
     var authorization: BeaconRangingAuthorization { .denied }
     func requestAuthorization() {}
+    func requestFullAccuracy(purposeKey: String) async {}
     func startRanging(_ uuids: [UUID]) {}
     func stopRanging(_ uuids: [UUID]) {}
 }

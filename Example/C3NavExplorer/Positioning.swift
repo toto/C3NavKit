@@ -50,7 +50,11 @@ final class ExplorerPositioning {
     }
 
     private static func makePositioning(client: C3NavClient, simulated: Bool) -> C3NavBeaconPositioning {
-        simulated ? .simulated(client: client) : C3NavBeaconPositioning(client: client)
+        guard !simulated else { return .simulated(client: client) }
+        let positioning = C3NavBeaconPositioning(client: client)
+        // In the Info.plist's NSLocationTemporaryUsageDescriptionDictionary.
+        positioning.fullAccuracyPurposeKey = "Positioning"
+        return positioning
     }
 }
 
@@ -87,6 +91,8 @@ struct LivePositionChip: View {
             return String(localized: "Waiting for location access")
         case .denied:
             return String(localized: "Location access is off")
+        case .reducedAccuracy:
+            return String(localized: "Precise location is off")
         case .unavailable:
             return String(localized: "This device can't search for beacons")
         case .stopped, .locating, .running:

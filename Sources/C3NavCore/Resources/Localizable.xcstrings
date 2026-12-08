@@ -31,6 +31,16 @@
         }
       }
     },
+    "My Location": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mein Standort"
+          }
+        }
+      }
+    },
     "No route was found.": {
       "localizations": {
         "de": {

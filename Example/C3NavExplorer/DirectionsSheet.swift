@@ -228,7 +228,7 @@ struct EndpointSearchSheet: View {
                     if !recents.isEmpty {
                         Section("Recent Starts") {
                             ForEach(recents, id: \.self) { endpoint in
-                                endpointButton(endpoint, subtitle: subtitle(of: endpoint))
+                                endpointButton(endpoint, subtitle: endpoint.subtitle)
                             }
                         }
                     }
@@ -284,12 +284,5 @@ struct EndpointSearchSheet: View {
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
-    }
-
-    private func subtitle(of endpoint: RouteEndpoint) -> String {
-        switch endpoint {
-        case .location(let location): location.subtitle
-        case .point(let point): point.subtitle
-        }
     }
 }

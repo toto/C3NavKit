@@ -11,6 +11,9 @@ final class FakeBeaconRanger: BeaconRanger {
     var authorization: BeaconRangingAuthorization
     var events: (@MainActor (BeaconRangingEvent) -> Void)?
     private(set) var authorizationRequests = 0
+    private(set) var fullAccuracyRequests: [String] = []
+    /// What people answer when asked for precise location.
+    var fullAccuracyAnswer: BeaconRangingAuthorization = .authorized
     private(set) var isRanging = false
     private(set) var rangingStarts = 0
 
@@ -20,6 +23,11 @@ final class FakeBeaconRanger: BeaconRanger {
 
     func requestAuthorization() {
         authorizationRequests += 1
+    }
+
+    func requestFullAccuracy(purposeKey: String) async {
+        fullAccuracyRequests.append(purposeKey)
+        authorization = fullAccuracyAnswer
     }
 
     func startRanging(_ uuids: [UUID]) {
@@ -98,6 +106,59 @@ struct BeaconPositioningTests {
         await #expect(throws: C3NavBeaconPositioning.Failure.locationAccessDenied) { try await request.value }
         #expect(positioning.state == .denied)
         #expect(ranger.rangingStarts == 0)
+    }
+
+    @Test func requestAsksForPreciseLocation() async throws {
+        server.setResponse(Data(Fixtures.locateFound.utf8), for: C3NavClient.Path.locate)
+        let ranger = FakeBeaconRanger(authorization: .reducedAccuracy)
+        let positioning = makePositioning(ranger)
+        positioning.fullAccuracyPurposeKey = "Positioning"
+
+        async let request = positioning.requestPosition(scanDuration: .milliseconds(100))
+        try await until { ranger.isRanging }
+        #expect(ranger.fullAccuracyRequests == ["Positioning"])
+        ranger.range([beacon])
+        #expect(try await request != nil)
+    }
+
+    @Test func requestAsksForPreciseLocationAfterApproximateWasAllowed() async throws {
+        server.setResponse(Data(Fixtures.locateFound.utf8), for: C3NavClient.Path.locate)
+        let ranger = FakeBeaconRanger(authorization: .notDetermined)
+        let positioning = makePositioning(ranger)
+        positioning.fullAccuracyPurposeKey = "Positioning"
+
+        async let request = positioning.requestPosition(scanDuration: .milliseconds(100))
+        try await until { ranger.authorizationRequests == 1 }
+        ranger.answer(.reducedAccuracy)
+        try await until { ranger.isRanging }
+        #expect(ranger.fullAccuracyRequests == ["Positioning"])
+        ranger.range([beacon])
+        #expect(try await request != nil)
+    }
+
+    @Test func requestFailsWhenPreciseLocationIsDeclined() async throws {
+        let ranger = FakeBeaconRanger(authorization: .reducedAccuracy)
+        ranger.fullAccuracyAnswer = .reducedAccuracy
+        let positioning = makePositioning(ranger)
+        positioning.fullAccuracyPurposeKey = "Positioning"
+
+        await #expect(throws: C3NavBeaconPositioning.Failure.preciseLocationOff) {
+            try await positioning.requestPosition(scanDuration: .milliseconds(10))
+        }
+        #expect(ranger.fullAccuracyRequests == ["Positioning"])
+        #expect(positioning.state == .reducedAccuracy)
+        #expect(ranger.rangingStarts == 0)
+    }
+
+    @Test func requestFailsWithApproximateLocationWithoutPurposeKey() async throws {
+        let ranger = FakeBeaconRanger(authorization: .reducedAccuracy)
+        let positioning = makePositioning(ranger)
+
+        await #expect(throws: C3NavBeaconPositioning.Failure.preciseLocationOff) {
+            try await positioning.requestPosition(scanDuration: .milliseconds(10))
+        }
+        #expect(ranger.fullAccuracyRequests.isEmpty)
+        #expect(positioning.state == .reducedAccuracy)
     }
 
     @Test func requestFailsWithoutBeacons() async throws {
@@ -211,6 +272,23 @@ struct BeaconPositioningTests {
         positioning.stop()
     }
 
+    @Test func stopsRunningWhenPreciseLocationEndsAndResumesWhenItIsBack() async throws {
+        let ranger = FakeBeaconRanger()
+        let positioning = makePositioning(ranger)
+        positioning.start()
+        try await until { positioning.state == .running }
+
+        // Temporary precise location ends with the app session.
+        ranger.answer(.reducedAccuracy)
+        #expect(positioning.state == .reducedAccuracy)
+        try await until { !ranger.isRanging }
+
+        ranger.answer(.authorized)
+        try await until { positioning.state == .running }
+        #expect(ranger.isRanging)
+        positioning.stop()
+    }
+
     @Test func locatesWithRecentBeacons() async throws {
         server.setResponse(Data(Fixtures.locateFound.utf8), for: C3NavClient.Path.locate)
         let positioning = makePositioning()
@@ -267,6 +345,8 @@ struct BeaconPositioningTests {
         #expect(C3NavBeaconPositioning.Failure.noBeaconsInRange.errorDescription == "No beacons are in range.")
         let german = try #require(KitResources.bundle.path(forResource: "de", ofType: "lproj").flatMap(Bundle.init(path:)))
         #expect(german.localizedString(forKey: "No beacons are in range.", value: nil, table: nil) == "Keine Beacons in Reichweite.")
+        let preciseLocationOff = try #require(C3NavBeaconPositioning.Failure.preciseLocationOff.errorDescription)
+        #expect(german.localizedString(forKey: preciseLocationOff, value: nil, table: nil) != preciseLocationOff)
     }
 }
 

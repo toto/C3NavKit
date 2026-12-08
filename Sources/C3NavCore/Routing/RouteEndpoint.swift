@@ -1,15 +1,28 @@
 import Foundation
 
-/// Where a route starts or ends: a location, or any point on the map.
+/// Where a route starts or ends: a location, any point on the map, or where the device is.
 public enum RouteEndpoint: Hashable, Sendable {
     case location(Location)
     case point(DroppedPoint)
+    /// Where c3nav put the device, e.g. ``C3NavBeaconPositioning/position``. A snapshot:
+    /// the route doesn't follow the device.
+    case userPosition(C3NavPosition)
 
-    /// What the endpoint is called, e.g. "Hall 1" or "Dropped Pin".
+    /// What the endpoint is called, e.g. "Hall 1", "Dropped Pin" or "My Location".
     public var title: String {
         switch self {
         case .location(let location): location.title
         case .point(let point): point.title
+        case .userPosition: String(localized: "My Location", bundle: .module)
+        }
+    }
+
+    /// Where the endpoint is, e.g. "Hall H, B8, Level 0" for the user position.
+    public var subtitle: String {
+        switch self {
+        case .location(let location): location.subtitle
+        case .point(let point): point.subtitle
+        case .userPosition(let position): position.subtitle
         }
     }
 
@@ -18,14 +31,17 @@ public enum RouteEndpoint: Hashable, Sendable {
         switch self {
         case .location(let location): location.point
         case .point(let point): point.levelPoint
+        case .userPosition(let position): position.levelPoint
         }
     }
 
-    /// Identifies the endpoint for storing, e.g. in a list of recent start points.
-    public var reference: Reference {
+    /// Identifies the endpoint for storing, e.g. in a list of recent start points. `nil` for
+    /// the user position, which is out of date by the next time.
+    public var reference: Reference? {
         switch self {
         case .location(let location): .location(id: location.id)
         case .point(let point): .point(point)
+        case .userPosition: nil
         }
     }
 
@@ -35,6 +51,8 @@ public enum RouteEndpoint: Hashable, Sendable {
         switch self {
         case .location(let location): .location(location.id)
         case .point(let point): .custom(point.customLocationID)
+        // c3nav names the position as a custom location itself.
+        case .userPosition(let position): .custom(position.id)
         }
     }
 
