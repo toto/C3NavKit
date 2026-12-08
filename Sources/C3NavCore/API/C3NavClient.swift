@@ -118,6 +118,41 @@ public struct C3NavClient: Sendable {
         }
     }
 
+    // MARK: - Positioning
+
+    /// Asks c3nav where the device is, from the iBeacons it sees.
+    ///
+    /// Locating with iBeacons is experimental in c3nav: an instance only finds a position
+    /// from them if its locator uses iBeacons and knows where the beacons are. Instances
+    /// that collect measurements for their editors store what you send for signed-in
+    /// users who allowed that.
+    ///
+    /// - Parameter ibeacons: The beacons the device sees; see ``IBeaconSightings`` for
+    ///   collecting them over time.
+    /// - Returns: The position, or `nil` if c3nav couldn't determine one.
+    public func locate(ibeacons: [IBeaconMeasurement]) async throws -> C3NavPosition? {
+        let data = try await post(Path.locate, body: LocateRequest(ibeaconPeers: ibeacons))
+        return try Self.position(from: data)
+    }
+
+    static func position(from data: Data) throws -> C3NavPosition? {
+        let response = try decode(LocateResponse.self, from: data, path: Path.locate)
+        guard var position = response.location else { return nil }
+        position.precision = response.precision
+        return position
+    }
+
+    struct LocateRequest: Encodable {
+        // c3nav requires both lists. Apps can't scan for Wi-Fi networks on Apple platforms.
+        var wifiPeers: [Never] = []
+        let ibeaconPeers: [IBeaconMeasurement]
+    }
+
+    struct LocateResponse: Decodable {
+        let location: C3NavPosition?
+        let precision: Double?
+    }
+
     // MARK: - Plumbing
 
     /// API paths, relative to `/api/v2/`.
@@ -129,6 +164,7 @@ public struct C3NavClient: Sendable {
         public static let updates = "updates/fetch/"
         public static let wayTypes = "mapdata/waytypes/"
         public static let route = "routing/route/"
+        public static let locate = "positioning/locate/"
 
         public static func details(_ locationID: Int) -> String {
             "map/locations/\(locationID)/display/"

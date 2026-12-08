@@ -11,6 +11,8 @@
 	<array>
 		<string>ch.kollba.c3navtest.offline.*</string>
 	</array>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Finds where you are at the venue with its Bluetooth beacons.</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>processing</string>

@@ -9,10 +9,11 @@ nonisolated final class OfflineSimulation: URLProtocol {
         UserDefaults.standard.bool(forKey: defaultsKey)
     }
 
-    /// A session that goes through the simulation.
+    /// A session that goes through the simulation, and through the positioning simulation
+    /// (``PositioningSimulation``) unless offline.
     static let session: URLSession = {
         let configuration = URLSessionConfiguration.default
-        configuration.protocolClasses = [OfflineSimulation.self] + (configuration.protocolClasses ?? [])
+        configuration.protocolClasses = [OfflineSimulation.self, PositioningSimulation.self] + (configuration.protocolClasses ?? [])
         return URLSession(configuration: configuration)
     }()
 

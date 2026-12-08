@@ -6,6 +6,8 @@ struct ContentView: View {
     @State private var model = makeModel(for: Instance.default)
     @State private var favorites = Favorites(instance: Instance.default.url)
     @AppStorage(OfflineSimulation.defaultsKey) private var simulatesOffline = false
+    @AppStorage(PositioningSimulation.defaultsKey) private var simulatesPositioning = false
+    @State private var positioning = ExplorerPositioning(client: makeClient(for: Instance.default), simulated: PositioningSimulation.isEnabled)
     @State private var showsDebugInfo = true
     @State private var appearance = C3NavMapAppearance.automatic
     @State private var showsSearch = false
@@ -42,8 +44,15 @@ struct ContentView: View {
                 }
                 .overlay(alignment: .bottom) {
                     if choosingOnMap == nil {
-                        FilterBanner(model: model, favorites: favorites)
-                            .padding(.bottom, 8)
+                        VStack(spacing: 8) {
+                            if positioning.isLive {
+                                LivePositionChip(positioning: positioning.positioning) {
+                                    model.showUserPosition()
+                                }
+                            }
+                            FilterBanner(model: model, favorites: favorites)
+                        }
+                        .padding(.bottom, 8)
                     }
                 }
                 // While following the route: the step cards, which the map follows.
@@ -111,6 +120,15 @@ struct ContentView: View {
                         updateContentInsets()
                     }
                 }
+                .alert("Position Unavailable", isPresented: Binding {
+                    positioning.failure != nil
+                } set: { isPresented in
+                    if !isPresented { positioning.failure = nil }
+                }) {
+                    Button("OK") {}
+                } message: {
+                    Text(positioning.failure ?? "")
+                }
                 .navigationTitle(instance.name)
                 #if os(iOS)
                 .navigationBarTitleDisplayMode(.inline)
@@ -119,6 +137,8 @@ struct ContentView: View {
         }
         .onChange(of: instance) {
             model = Self.makeModel(for: instance)
+            positioning.reset(client: model.client, simulated: simulatesPositioning)
+            model.userPosition = positioning.positioning.position
             favorites = Favorites(instance: instance.url)
             routePreferences = RoutePreferences(instance: instance.url)
             model.favoriteLocationIDs = favorites.ids
@@ -128,6 +148,16 @@ struct ContentView: View {
         }
         .onChange(of: simulatesOffline) {
             Task { await model.load() }
+        }
+        // The map shows the last position found, with its accuracy circle.
+        .onChange(of: positioning.positioning.position) {
+            model.userPosition = positioning.positioning.position
+        }
+        .onChange(of: simulatesPositioning) {
+            positioning.reset(client: model.client, simulated: simulatesPositioning)
+        }
+        .onChange(of: model.manifest, initial: true) {
+            PositioningSimulation.setArea(model.manifest.flatMap(PositioningSimulation.Area.init))
         }
     }
 }
@@ -206,6 +236,18 @@ extension ContentView {
             .disabled(model.viewport.zoom >= model.zoomRange.upperBound)
         }
         ToolbarItem(placement: .primaryAction) {
+            Button("Where Am I?", systemImage: "location") {
+                Task {
+                    if let position = await positioning.requestPosition() {
+                        model.userPosition = position
+                        model.showUserPosition()
+                    }
+                }
+            }
+            .disabled(positioning.isLocating || model.manifest == nil)
+            .keyboardShortcut("l")
+        }
+        ToolbarItem(placement: .primaryAction) {
             Menu("Options", systemImage: "ellipsis.circle") {
                 Picker("Instance", selection: $instance) {
                     ForEach(Instance.known) { instance in
@@ -242,6 +284,8 @@ extension ContentView {
                 Toggle("Marker Frames", systemImage: "rectangle.dashed", isOn: $model.showsMarkerFrames)
                 Toggle("Debug Info", systemImage: "ladybug", isOn: $showsDebugInfo)
                 Toggle("Simulate Offline", systemImage: "wifi.slash", isOn: $simulatesOffline)
+                Toggle("Live Position", systemImage: "location.circle", isOn: $positioning.isLive)
+                Toggle("Simulate Positioning", systemImage: "dot.radiowaves.left.and.right", isOn: $simulatesPositioning)
             }
         }
     }
@@ -425,9 +469,14 @@ extension ContentView {
         model.select(location)
     }
 
+    /// Requests can be failed on purpose, and positioning can be simulated.
+    static func makeClient(for instance: Instance) -> C3NavClient {
+        C3NavClient(baseURL: instance.url, session: OfflineSimulation.session)
+    }
+
     /// Map data is stored on disk (the default), and requests can be failed on purpose.
     static func makeModel(for instance: Instance) -> C3NavMapModel {
-        let model = C3NavMapModel(client: C3NavClient(baseURL: instance.url, session: OfflineSimulation.session))
+        let model = C3NavMapModel(client: makeClient(for: instance))
         model.allowsDroppingPins = true
         return model
     }

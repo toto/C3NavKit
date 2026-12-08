@@ -577,6 +577,23 @@ public final class C3NavMapModel {
         setViewport(viewport(fitting: rect, padding: padding, maximumZoom: maximumZoom, avoidingControls: true), animated: animated)
     }
 
+    // MARK: User position
+
+    /// Where the device is, e.g. ``C3NavBeaconPositioning/position``. The map shows it as
+    /// a dot with a translucent circle as large as its ``C3NavPosition/precision``, like
+    /// Maps does, and faded on other levels. `nil` shows nothing.
+    public var userPosition: C3NavPosition?
+
+    /// Switches to the level of ``userPosition`` and moves the map to it, with its
+    /// accuracy circle in view.
+    public func showUserPosition(animated: Bool = true) {
+        guard let position = userPosition else { return }
+        selectedLevelID = position.levelID
+        let radius = max(position.precision ?? 0, 10)
+        let point = position.point
+        frame(MapRect(minX: point.x - radius, minY: point.y - radius, maxX: point.x + radius, maxY: point.y + radius), padding: 40, maximumZoom: 3.5, animated: animated)
+    }
+
     // MARK: Dropped pins
 
     /// Whether a long press on the map (or a secondary click on the Mac) drops a pin; see
