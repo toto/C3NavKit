@@ -31,7 +31,7 @@ final class RoutePreferences {
 
     /// Remembers a start point, moving it to the front.
     func addRecentOrigin(_ endpoint: RouteEndpoint) {
-        let reference = endpoint.reference
+        guard let reference = endpoint.reference else { return }
         recentOrigins.removeAll { $0 == reference }
         recentOrigins.insert(reference, at: 0)
         recentOrigins = Array(recentOrigins.prefix(Self.recentLimit))

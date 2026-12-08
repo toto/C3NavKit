@@ -36,6 +36,23 @@ struct RouteEndpointTests {
         #expect(LocationCatalog(locations: [], groups: []).endpoint(for: .location(id: 95)) == nil)
     }
 
+    @Test func userPositionIsSentAsC3navNamedIt() throws {
+        let position = C3NavPosition(id: "c:0:191.53:164.01", title: "Coordinates", subtitle: "Hall H, B8, Level 0",
+                                     levelID: 1, point: MapPoint(x: 191.53, y: 164.01), precision: 3.25)
+        let endpoint = RouteEndpoint.userPosition(position)
+        #expect(try json(endpoint.wireID) == #""c:0:191.53:164.01""#)
+        #expect(endpoint.title == "My Location")
+        #expect(endpoint.subtitle == "Hall H, B8, Level 0")
+        #expect(endpoint.levelPoint == LevelPoint(levelID: 1, point: MapPoint(x: 191.53, y: 164.01)))
+        // Out of date by the next time, so never stored with recent endpoints.
+        #expect(endpoint.reference == nil)
+    }
+
+    @Test func userPositionTitleIsLocalized() throws {
+        let german = try #require(CoreResources.bundle.path(forResource: "de", ofType: "lproj").flatMap(Bundle.init(path:)))
+        #expect(german.localizedString(forKey: "My Location", value: nil, table: nil) == "Mein Standort")
+    }
+
     private func json(_ value: some Encodable) throws -> String {
         String(decoding: try JSONEncoder().encode(value), as: UTF8.self)
     }

@@ -67,8 +67,8 @@ public struct C3NavRouteStepIcon: View {
     }
 }
 
-/// The icon of a route endpoint: the location's own, a pin for points, or an empty circle
-/// while it's missing.
+/// The icon of a route endpoint: the location's own, a pin for points, a location arrow for
+/// the user position, or an empty circle while it's missing.
 public struct C3NavRouteEndpointIcon: View {
     let endpoint: RouteEndpoint?
     let model: C3NavMapModel
@@ -90,6 +90,15 @@ public struct C3NavRouteEndpointIcon: View {
                 .overlay {
                     Image(systemName: "mappin")
                         .font(.system(size: size * 0.5, weight: .semibold))
+                        .foregroundStyle(.white)
+                }
+                .frame(width: size, height: size)
+        case .userPosition:
+            Circle()
+                .fill(.tint)
+                .overlay {
+                    Image(systemName: "location.fill")
+                        .font(.system(size: size * 0.45, weight: .semibold))
                         .foregroundStyle(.white)
                 }
                 .frame(width: size, height: size)

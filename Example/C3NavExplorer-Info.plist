@@ -13,6 +13,11 @@
 	</array>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Finds where you are at the venue with its Bluetooth beacons.</string>
+	<key>NSLocationTemporaryUsageDescriptionDictionary</key>
+	<dict>
+		<key>Positioning</key>
+		<string>Beacons can only be found with your precise location.</string>
+	</dict>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>processing</string>
