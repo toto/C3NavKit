@@ -192,6 +192,14 @@ public enum Fixtures {
     /// The details of "Gate H2" (ID 631) on 39C3, geometry left out.
     public static let poiDetails = #"{"id": 631, "level": 1, "space": null, "external_url": null, "display": [["Type", "Point of Interest"], ["ID", "631"], ["Slug", "gate-h2"], ["Space", {"id": 500, "slug": "outside-north", "title": "Outside North", "can_search": true}], ["Point Groups", [{"id": 786, "slug": "gate", "title": "Gate", "can_search": true}]], ["Grid Square", "B8"], ["Title (English)", "Gate H2: Delivery West/Hall H"], ["Title (German)", "Tor H2: Anlieferung West/Halle H"], ["Access Restriction", null], ["searchable", "Yes"], ["can describe", "Yes"], ["icon", "door_front"]], "geometry": null, "editor_url": null}"#
 
+    /// A `positioning/locate/` response with a position, shaped like c3nav's
+    /// `PositioningResult` with a `CustomLocationSchema` (made up: no live instance
+    /// locates with iBeacons yet).
+    public static let locateFound = #"{"location": {"id": "c:0:191.53:164.01", "slug": "c:0:191.53:164.01", "effective_slug": "c:0:191.53:164.01", "icon": null, "effective_icon": "my_location", "title": "Coordinates", "subtitle": "Hall H, B8, Level 0", "level": 1, "space": 500, "areas": [12, 13], "grid_square": "B8", "near_area": 12, "near_poi": 631, "nearby": [631, 646], "altitude": 0.5, "geometry": {"type": "Point", "coordinates": [191.53, 164.01]}}, "precision": 3.25, "suggested_peers": []}"#
+
+    /// A `positioning/locate/` response without a position.
+    public static let locateNotFound = #"{"location": null, "precision": null, "suggested_peers": []}"#
+
     /// A 4 × 4 px PNG in one shade of grey.
     public static func png(gray: UInt8) -> Data {
         let context = CGContext(data: nil, width: 4, height: 4, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue)!

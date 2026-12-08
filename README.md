@@ -52,9 +52,10 @@ shown; it holds the camera, selection, loaded data and downloads.
 | `CFBundleLocalizations` containing `de` | To show the library's UI in German | Add German to your project's localizations, or list `en` and `de` in your Info.plist |
 | `BGTaskSchedulerPermittedIdentifiers`: `<your bundle ID>.offline.*` | Offline downloads continuing in the background (iOS) | Info.plist; any prefix starting with your bundle ID works, it must end in `.*` |
 | `UIBackgroundModes`: `processing` | Same | Info.plist, or *Signing & Capabilities ▸ Background Modes ▸ Background processing* |
+| `NSLocationWhenInUseUsageDescription` | Only with iBeacon positioning (`C3NavBeaconPositioning`) | Info.plist, e.g. "Finds where you are at the venue with its Bluetooth beacons." |
 
 Nothing else is needed: c3nav is reached over HTTPS, and no location or other permissions
-are requested.
+are requested unless you start iBeacon positioning.
 
 A complete Info.plist for background downloads in German and English:
 
@@ -304,6 +305,89 @@ details; the building blocks' own texts are English and German.
 C3NavCore has everything without UI: `C3NavRouter` (or `C3NavClient.route(from:to:options:levels:mapVersion:)`)
 returns a `Route` with per-level `segments`, `steps`, `levelChanges` and `bounds(onLevel:)`.
 
+## Position (iBeacons)
+
+Optional, and off unless you ask: c3nav can locate the device from the iBeacons it sees.
+`C3NavBeaconPositioning` ranges beacons with CoreLocation, asking for location access the
+first time, and asks c3nav where they put the device.
+
+**Once**, for a "Where am I?" button: scans for 2 seconds, asks c3nav, and stops.
+
+```swift
+@State private var positioning = C3NavBeaconPositioning(client: model.client)
+
+Button("Where Am I?") {
+    Task {
+        do {
+            if let position = try await positioning.requestPosition() {
+                // position.levelPoint, .subtitle ("Hall H, B8, Level 0"), .precision (meters)
+                model.userPosition = position
+                model.showUserPosition()
+            } else {
+                // c3nav couldn't tell
+            }
+        } catch {
+            // C3NavBeaconPositioning.Failure: access denied, no beacons in range, …
+            // (localized), or c3nav couldn't be reached
+        }
+    }
+}
+```
+
+**Continuously**, e.g. while a map screen is open: every 3 seconds (`interval`) until
+stopped. `position` is kept for a minute when c3nav can't find a newer one
+(`positionLifetime`).
+
+```swift
+.task { positioning.start() }
+.onDisappear { positioning.stop() }
+.onChange(of: positioning.position) { model.userPosition = positioning.position }
+
+// positioning.state: .waitingForAuthorization, .denied, .running, …
+```
+
+**On the map.** `model.userPosition` is drawn like in Maps: a dot, and a translucent
+circle as large as the position's `precision` (how far off it may be), beneath the
+markers. On other levels both are faded. New positions glide there. `showUserPosition()`
+switches to its level and frames the circle. Change the color, dot size and opacities
+with `.c3navUserPositionStyle(_:)`. Any position works, not only ones from beacons.
+
+**Your own location manager.** If your app already has a `CLLocationManager`, e.g. for
+its own location access flow, pass it:
+
+```swift
+let positioning = C3NavBeaconPositioning(client: model.client, locationManager: appLocationManager)
+```
+
+Positioning then becomes its delegate once used, and passes every callback on to the
+delegate it had; set yours before, not after. Beacons your app already ranges with it
+keep being ranged when positioning stops, and positioning ignores reports for beacons it
+doesn't range.
+
+Both range c3nav's own beacon UUID (`IBeaconMeasurement.c3navUUID`) unless you pass the
+instance's `beaconUUIDs`. Beacons count for 10 s after they were last seen. Ranging needs
+the app in the foreground and works on iOS only (Macs rarely can range beacons; visionOS
+can't).
+
+To try it without beacons, e.g. in the Simulator, use
+`C3NavBeaconPositioning.simulated(client:)`: it reports three made-up c3nav beacons and
+never asks for location access, and everything else works as with real beacons. The
+explorer's "Simulate Positioning" debug switch uses it, and answers c3nav's request
+itself (`PositioningSimulation.swift`) with a position walking around the venue.
+
+To do the ranging yourself, send the measurements with C3NavCore:
+
+```swift
+var sightings = IBeaconSightings()
+sightings.record(rangedBeacons.map { IBeaconMeasurement($0) })   // CLBeacons
+let position = try await client.locate(ibeacons: sightings.measurements())
+```
+
+Locating with iBeacons is experimental in c3nav: an instance only returns a position if
+its locator uses iBeacons and knows where its beacons are (c3nav's own locator doesn't use
+them yet, and returns `nil`). Instances that collect measurements for their editors may
+store what's sent for signed-in users who allowed that.
+
 ## Dark map
 
 The map is light or dark like the rest of the interface. c3nav instances only render
@@ -485,7 +569,8 @@ let categories = slugs.compactMap { model.locations?.group(slug: $0) }
 - [x] Location details and building blocks for detail views
 - [x] Group search (e.g. all WCs), show or hide categories
 - [x] Routing (`routing/route/`): walking directions with overview and step mode, dropped pins
-- [ ] User position (`positioning/locate/`)
+- [x] User position from iBeacons (`positioning/locate/`), opt-in
+- [x] Showing the user position on the map, with its accuracy circle
 - [x] Dark map
 - [x] Coordinate grid, scale bar, jump to a grid square
 - [ ] Server-side map themes

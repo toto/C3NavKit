@@ -261,6 +261,16 @@
         }
       }
     },
+    "Location access is off. Allow it in Settings to find your position.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der Zugriff auf den Standort ist aus. Erlaube ihn in den Einstellungen, um deine Position zu finden."
+          }
+        }
+      }
+    },
     "Map Unavailable": {
       "localizations": {
         "de": {
@@ -287,6 +297,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Keine Route gefunden"
+          }
+        }
+      }
+    },
+    "No beacons are in range.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keine Beacons in Reichweite."
           }
         }
       }
@@ -471,6 +491,16 @@
         }
       }
     },
+    "This device can't search for beacons.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieses Gerät kann nicht nach Beacons suchen."
+          }
+        }
+      }
+    },
     "This map doesn't store data, so it can't be downloaded.": {
       "localizations": {
         "de": {
@@ -547,6 +577,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Gehgeschwindigkeit"
+          }
+        }
+      }
+    },
+    "Your Position": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dein Standort"
           }
         }
       }

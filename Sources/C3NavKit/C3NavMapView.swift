@@ -193,10 +193,20 @@ public struct C3NavMapView: View {
             if let directions = model.directions, let route = directions.route {
                 RouteLine(viewport: viewport, route: route, currentStep: directions.currentStep, levelID: levelID)
             }
+            if let position = model.userPosition {
+                GeometryReader { proxy in
+                    UserPositionAccuracy(viewport: viewport, position: position, levelID: levelID, size: proxy.size)
+                }
+            }
             if model.showsMarkers {
                 // Placed in the size the tiles are drawn at, so the two always line up.
                 GeometryReader { proxy in
                     MarkerLayer(viewport: viewport, model: model, levelID: levelID, size: proxy.size)
+                }
+            }
+            if let position = model.userPosition {
+                GeometryReader { proxy in
+                    UserPositionDot(viewport: viewport, position: position, levelID: levelID, size: proxy.size)
                 }
             }
             if model.directions?.route != nil || model.droppedPin != nil {
