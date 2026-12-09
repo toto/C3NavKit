@@ -421,5 +421,15 @@ struct InjectedLocationManagerTests {
         #expect(manager.delegate == nil)
         _ = positioning
     }
+
+    /// Regression: reading `major`/`minor` broke the Mac Catalyst build, whose SDK lacks them.
+    @Test func tellsWholeUUIDConstraintsApart() {
+        let uuid = IBeaconMeasurement.c3navUUID
+        #expect(CLBeaconIdentityConstraint(uuid: uuid).matchesWholeUUID)
+        #expect(!CLBeaconIdentityConstraint(uuid: uuid, major: 1).matchesWholeUUID)
+        #expect(!CLBeaconIdentityConstraint(uuid: uuid, major: 1, minor: 2).matchesWholeUUID)
+        #expect(CoreLocationBeaconRanger.isWholeUUID(CLBeaconIdentityConstraint(uuid: uuid), uuid))
+        #expect(!CoreLocationBeaconRanger.isWholeUUID(CLBeaconIdentityConstraint(uuid: UUID()), uuid))
+    }
 }
 #endif
