@@ -18,3 +18,6 @@ build/
 # Editors
 .vscode/
 .idea/
+
+# Secrets: HTTP credentials for staging instances (see Instance.credentials)
+Example/C3NavExplorer/Credentials.plist

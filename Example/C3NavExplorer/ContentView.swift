@@ -471,7 +471,7 @@ extension ContentView {
 
     /// Requests can be failed on purpose, and positioning can be simulated.
     static func makeClient(for instance: Instance) -> C3NavClient {
-        C3NavClient(baseURL: instance.url, session: OfflineSimulation.session)
+        C3NavClient(baseURL: instance.url, credentials: instance.credentials, session: OfflineSimulation.session)
     }
 
     /// Map data is stored on disk (the default), and requests can be failed on purpose.
@@ -490,12 +490,30 @@ struct Instance: Identifiable, Hashable {
     var id: URL { url }
 
     static let known = [
+        Instance(name: "40C3 (Staging)", url: URL(string: "https://40c3.c3nav.de")!),
         Instance(name: "39C3", url: URL(string: "https://39c3.c3nav.de")!),
         Instance(name: "38C3", url: URL(string: "https://38c3.c3nav.de")!),
         Instance(name: "37C3", url: URL(string: "https://37c3.c3nav.de")!),
     ]
 
-    static let `default` = known[0]
+    static let `default` = known[1]
+
+    /// HTTP Basic credentials for staging instances, from `Credentials.plist` next to this
+    /// file. That file is gitignored: it maps hosts to dictionaries with `user` and
+    /// `password`, e.g. `40c3.c3nav.de` → { user: …, password: … }.
+    var credentials: C3NavClient.Credentials? {
+        guard let host = url.host(), let entry = Self.storedCredentials[host],
+              let user = entry["user"], let password = entry["password"]
+        else { return nil }
+        return C3NavClient.Credentials(user: user, password: password)
+    }
+
+    private static let storedCredentials: [String: [String: String]] = {
+        guard let url = Bundle.main.url(forResource: "Credentials", withExtension: "plist"),
+              let data = try? Data(contentsOf: url)
+        else { return [:] }
+        return (try? PropertyListDecoder().decode([String: [String: String]].self, from: data)) ?? [:]
+    }()
 }
 
 /// Finds locations and categories on all levels. Picking a location selects it and moves
