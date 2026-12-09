@@ -12,11 +12,33 @@ public struct C3NavClient: Sendable {
     /// Sent as `X-API-Key`. `anonymous` grants guest access.
     public var apiKey: String
     public var session: URLSession
+    /// For instances behind HTTP Basic authentication, such as staging instances.
+    ///
+    /// Sent only to the instance's host and its subdomains (e.g. its tile server), never
+    /// to other hosts.
+    public var credentials: Credentials?
 
-    public init(baseURL: URL, apiKey: String = "anonymous", session: URLSession = .shared) {
+    public init(baseURL: URL, apiKey: String = "anonymous", credentials: Credentials? = nil, session: URLSession = .shared) {
         self.baseURL = baseURL
         self.apiKey = apiKey
+        self.credentials = credentials
         self.session = session
+    }
+
+    /// A user name and password for HTTP Basic authentication.
+    public struct Credentials: Hashable, Sendable {
+        public var user: String
+        public var password: String
+
+        public init(user: String, password: String) {
+            self.user = user
+            self.password = password
+        }
+
+        /// The value of the `Authorization` header.
+        public var authorizationHeader: String {
+            "Basic " + Data("\(user):\(password)".utf8).base64EncodedString()
+        }
     }
 
     // MARK: - Endpoints
@@ -225,6 +247,9 @@ public struct C3NavClient: Sendable {
         if let etag {
             request.setValue(etag, forHTTPHeaderField: "If-None-Match")
         }
+        if let credentials, let url = request.url, sendsCredentials(to: url) {
+            request.setValue(credentials.authorizationHeader, forHTTPHeaderField: "Authorization")
+        }
 
         let (data, response) = try await session.data(for: request)
         guard let http = response as? HTTPURLResponse else {
@@ -262,6 +287,15 @@ public struct C3NavClient: Sendable {
             levels: levels,
             tileServer: settings.tileServer ?? baseURL.appending(path: "map/")
         )
+    }
+
+    /// Whether `url` is on the instance's host or one of its subdomains, over the same scheme.
+    func sendsCredentials(to url: URL) -> Bool {
+        guard url.scheme == baseURL.scheme,
+              let host = url.host()?.lowercased(),
+              let instanceHost = baseURL.host()?.lowercased()
+        else { return false }
+        return host == instanceHost || host.hasSuffix("." + instanceHost)
     }
 
     func url(for path: String) -> URL {

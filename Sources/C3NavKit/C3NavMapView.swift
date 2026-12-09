@@ -29,6 +29,13 @@ public struct C3NavMapView: View {
     }
 
     public var body: some View {
+        // A new model (e.g. another instance) starts over: its own gesture state, and
+        // the view's size and insets measured again for it.
+        content
+            .id(ObjectIdentifier(model))
+    }
+
+    @ViewBuilder private var content: some View {
         // Light or dark for the map and everything on it.
         let colorScheme = appearance.colorScheme(in: interfaceColorScheme)
         ZStack {
