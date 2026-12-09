@@ -560,7 +560,7 @@ final class CoreLocationBeaconRanger: BeaconRanger {
 
     /// Whether a constraint ranges all beacons with a UUID, like the ones this ranges.
     nonisolated static func isWholeUUID(_ constraint: CLBeaconIdentityConstraint, _ uuid: UUID) -> Bool {
-        constraint.uuid == uuid && constraint.major == nil && constraint.minor == nil
+        constraint.uuid == uuid && constraint.matchesWholeUUID
     }
 
     fileprivate func handle(_ event: BeaconRangingEvent, constraintUUID: UUID? = nil) {
@@ -590,7 +590,7 @@ final class CoreLocationBeaconRanger: BeaconRanger {
 
         func locationManager(_ manager: CLLocationManager, didRange beacons: [CLBeacon], satisfying constraint: CLBeaconIdentityConstraint) {
             original?.locationManager?(manager, didRange: beacons, satisfying: constraint)
-            guard constraint.major == nil, constraint.minor == nil else { return }
+            guard constraint.matchesWholeUUID else { return }
             // Beacons with an unknown proximity weren't heard in this report.
             let measurements = beacons
                 .filter { $0.proximity != .unknown }
@@ -626,6 +626,21 @@ final class UnavailableBeaconRanger: BeaconRanger {
     func requestFullAccuracy(purposeKey: String) async {}
     func startRanging(_ uuids: [UUID]) {}
     func stopRanging(_ uuids: [UUID]) {}
+}
+#endif
+
+#if os(iOS) || os(macOS)
+extension CLBeaconIdentityConstraint {
+    /// Whether it matches every beacon with its UUID, whatever their major and minor.
+    nonisolated var matchesWholeUUID: Bool {
+        #if targetEnvironment(macCatalyst)
+        // The Mac Catalyst SDK lacks the Swift `major` and `minor` that iOS and macOS
+        // have, so read the Objective-C properties there only.
+        __major == nil && __minor == nil
+        #else
+        major == nil && minor == nil
+        #endif
+    }
 }
 #endif
 
