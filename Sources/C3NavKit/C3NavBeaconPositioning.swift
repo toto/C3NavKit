@@ -632,11 +632,14 @@ final class UnavailableBeaconRanger: BeaconRanger {
 #if os(iOS) || os(macOS)
 extension CLBeaconIdentityConstraint {
     /// Whether it matches every beacon with its UUID, whatever their major and minor.
-    ///
-    /// Reads the Objective-C properties: the Mac Catalyst SDK lacks the Swift `major` and
-    /// `minor` that iOS and macOS have.
     nonisolated var matchesWholeUUID: Bool {
+        #if targetEnvironment(macCatalyst)
+        // The Mac Catalyst SDK lacks the Swift `major` and `minor` that iOS and macOS
+        // have, so read the Objective-C properties there only.
         __major == nil && __minor == nil
+        #else
+        major == nil && minor == nil
+        #endif
     }
 }
 #endif
