@@ -12,6 +12,14 @@ public struct C3NavPosition: Hashable, Sendable {
     public var point: MapPoint
     /// How far off the position may be, in meters, if c3nav could tell.
     public var precision: Double?
+    /// The smaller radius, in meters, of the ellipse the position is in, where
+    /// ``precision`` is the larger one. `nil` on instances that only tell the precision.
+    public var precisionY: Double?
+    /// How the ellipse of ``precision`` and ``precisionY`` is rotated, counterclockwise, as
+    /// c3nav sends it. c3nav doesn't document whether that's in degrees or radians.
+    public var precisionRotation: Double?
+    /// How far off the altitude may be, in meters, if c3nav could tell.
+    public var precisionZ: Double?
     /// The space the position is in, if any.
     public var spaceID: Int?
     /// The areas the position is in.
@@ -34,6 +42,9 @@ public struct C3NavPosition: Hashable, Sendable {
         levelID: Int,
         point: MapPoint,
         precision: Double? = nil,
+        precisionY: Double? = nil,
+        precisionRotation: Double? = nil,
+        precisionZ: Double? = nil,
         spaceID: Int? = nil,
         areaIDs: [Int] = [],
         gridSquare: String? = nil,
@@ -48,6 +59,9 @@ public struct C3NavPosition: Hashable, Sendable {
         self.levelID = levelID
         self.point = point
         self.precision = precision
+        self.precisionY = precisionY
+        self.precisionRotation = precisionRotation
+        self.precisionZ = precisionZ
         self.spaceID = spaceID
         self.areaIDs = areaIDs
         self.gridSquare = gridSquare
@@ -72,7 +86,7 @@ extension C3NavPosition: Decodable {
         let coordinates: MapPoint
     }
 
-    /// Decodes c3nav's custom location; ``precision`` comes from the response around it.
+    /// Decodes c3nav's custom location; the precision comes from the response around it.
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         id = try container.decode(String.self, forKey: .id)
@@ -81,6 +95,9 @@ extension C3NavPosition: Decodable {
         levelID = try container.decode(Int.self, forKey: .level)
         point = try container.decode(Geometry.self, forKey: .geometry).coordinates
         precision = nil
+        precisionY = nil
+        precisionRotation = nil
+        precisionZ = nil
         spaceID = try container.decodeIfPresent(Int.self, forKey: .space)
         areaIDs = try container.decodeIfPresent([Int].self, forKey: .areas) ?? []
         gridSquare = try container.decodeIfPresent(String.self, forKey: .gridSquare).flatMap { $0.isEmpty ? nil : $0 }

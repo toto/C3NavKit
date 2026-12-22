@@ -17,6 +17,8 @@ public struct C3NavClient: Sendable {
     /// Sent only to the instance's host and its subdomains (e.g. its tile server), never
     /// to other hosts.
     public var credentials: Credentials?
+    /// Shared by copies of the client.
+    private let guestKeys = GuestKeys()
 
     public init(baseURL: URL, apiKey: String = "anonymous", credentials: Credentials? = nil, session: URLSession = .shared) {
         self.baseURL = baseURL
@@ -153,14 +155,53 @@ public struct C3NavClient: Sendable {
     ///   collecting them over time.
     /// - Returns: The position, or `nil` if c3nav couldn't determine one.
     public func locate(ibeacons: [IBeaconMeasurement]) async throws -> C3NavPosition? {
-        let data = try await post(Path.locate, body: LocateRequest(ibeaconPeers: ibeacons))
+        // Guests may only read with the `anonymous` key, and locating is a POST request.
+        var client = self
+        if apiKey == Self.anonymousKey {
+            client.apiKey = try await guestKey()
+        }
+        let data = try await client.post(Path.locate, body: LocateRequest(ibeaconPeers: ibeacons))
         return try Self.position(from: data)
+    }
+
+    static let anonymousKey = "anonymous"
+
+    /// A key for guests that c3nav accepts for more than reading, bound to a new session.
+    /// Fetched once and then reused: c3nav treats keys of expired sessions like new ones.
+    private func guestKey() async throws -> String {
+        if let key = await guestKeys.keys[baseURL] { return key }
+        // c3nav rejects requests for a key that come with one.
+        var request = URLRequest(url: url(for: Path.session))
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        // Neither use nor replace a session the app may have with the instance.
+        request.httpShouldHandleCookies = false
+        guard let fetched = try await perform(request, ifNoneMatch: nil) else {
+            throw C3NavError.invalidResponse
+        }
+        let key = try Self.decode(SessionResponse.self, from: fetched.data, path: Path.session).key
+        await guestKeys.set(key, for: baseURL)
+        return key
+    }
+
+    private actor GuestKeys {
+        private(set) var keys: [URL: String] = [:]
+
+        func set(_ key: String, for baseURL: URL) {
+            keys[baseURL] = key
+        }
+    }
+
+    struct SessionResponse: Decodable {
+        let key: String
     }
 
     static func position(from data: Data) throws -> C3NavPosition? {
         let response = try decode(LocateResponse.self, from: data, path: Path.locate)
         guard var position = response.location else { return nil }
         position.precision = response.precision
+        position.precisionY = response.precisionY
+        position.precisionRotation = response.precisionRot
+        position.precisionZ = response.precisionZ
         return position
     }
 
@@ -173,6 +214,10 @@ public struct C3NavClient: Sendable {
     struct LocateResponse: Decodable {
         let location: C3NavPosition?
         let precision: Double?
+        // Not sent by instances before 40C3's.
+        let precisionY: Double?
+        let precisionRot: Double?
+        let precisionZ: Double?
     }
 
     // MARK: - Plumbing
@@ -187,6 +232,7 @@ public struct C3NavClient: Sendable {
         public static let wayTypes = "mapdata/waytypes/"
         public static let route = "routing/route/"
         public static let locate = "positioning/locate/"
+        public static let session = "auth/session/"
 
         public static func details(_ locationID: Int) -> String {
             "map/locations/\(locationID)/display/"

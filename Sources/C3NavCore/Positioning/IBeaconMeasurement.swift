@@ -15,15 +15,28 @@ public struct IBeaconMeasurement: Hashable, Sendable {
     /// The estimated distance to the beacon in meters, if known.
     public var distance: Double?
     /// How long ago the beacon was last seen, if it wasn't just now.
+    ///
+    /// Newer c3nav instances prefer ``movedSince``; this is sent along for older ones.
     public var lastSeenAgo: Duration?
+    /// How many meters the device may have moved at most since the beacon was measured, if
+    /// known. Lets c3nav trust older measurements less.
+    public var movedSince: Double?
 
-    public init(uuid: UUID, major: UInt16, minor: UInt16, distance: Double? = nil, lastSeenAgo: Duration? = nil) {
+    public init(
+        uuid: UUID,
+        major: UInt16,
+        minor: UInt16,
+        distance: Double? = nil,
+        lastSeenAgo: Duration? = nil,
+        movedSince: Double? = nil
+    ) {
         self.uuid = uuid
         self.major = major
         self.minor = minor
         // c3nav ignores negative distances, like CoreLocation's -1 for "unknown".
         self.distance = distance.flatMap { $0 >= 0 && $0.isFinite ? $0 : nil }
         self.lastSeenAgo = lastSeenAgo
+        self.movedSince = movedSince
     }
 
     /// Identifies a beacon: its UUID, major and minor value.
@@ -48,13 +61,14 @@ public struct IBeaconMeasurement: Hashable, Sendable {
 extension IBeaconMeasurement {
     /// A beacon as CoreLocation ranged it. Its `accuracy` becomes the distance; c3nav
     /// gets no distance for beacons whose proximity is unknown.
-    public init(_ beacon: CLBeacon, lastSeenAgo: Duration? = nil) {
+    public init(_ beacon: CLBeacon, lastSeenAgo: Duration? = nil, movedSince: Double? = nil) {
         self.init(
             uuid: beacon.uuid,
             major: beacon.major.uint16Value,
             minor: beacon.minor.uint16Value,
             distance: beacon.proximity == .unknown ? nil : beacon.accuracy,
-            lastSeenAgo: lastSeenAgo
+            lastSeenAgo: lastSeenAgo,
+            movedSince: movedSince
         )
     }
 }
@@ -63,7 +77,7 @@ extension IBeaconMeasurement {
 extension IBeaconMeasurement: Encodable {
     // Keys are camelCase here; the client's encoder converts them to snake_case.
     private enum CodingKeys: String, CodingKey {
-        case uuid, major, minor, distance, lastSeenAgo
+        case uuid, major, minor, distance, lastSeenAgo, movedSince
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -78,11 +92,13 @@ extension IBeaconMeasurement: Encodable {
             let milliseconds = Int((lastSeenAgo.timeInterval * 1000).rounded())
             try container.encode(max(0, milliseconds), forKey: .lastSeenAgo)
         }
+        try container.encodeIfPresent(movedSince, forKey: .movedSince)
     }
 }
 
 /// Collects beacon sightings over time and turns them into the measurements to send to
-/// c3nav: the latest sighting of each beacon seen recently, with how long ago that was.
+/// c3nav: the latest sighting of each beacon seen recently, with how long ago that was and
+/// how far the device may have moved since.
 ///
 /// CoreLocation reports beacons about once a second, and a beacon can be missing from
 /// one report and back in the next. Keeping sightings for a while (``maximumAge``) gives
@@ -90,10 +106,15 @@ extension IBeaconMeasurement: Encodable {
 public struct IBeaconSightings: Sendable {
     /// How long a sighting counts.
     public var maximumAge: Duration
+    /// How fast the device may be moving, in meters per second, to tell how far it may have
+    /// moved since a sighting (``IBeaconMeasurement/movedSince``).
+    public var maximumSpeed: Double
     private var latest: [IBeaconMeasurement.Identity: (measurement: IBeaconMeasurement, seenAt: Date)] = [:]
 
-    public init(maximumAge: Duration = .seconds(10)) {
+    /// - Parameter maximumSpeed: 1.5 m/s by default, a brisk walk, as c3nav suggests.
+    public init(maximumAge: Duration = .seconds(10), maximumSpeed: Double = 1.5) {
         self.maximumAge = maximumAge
+        self.maximumSpeed = maximumSpeed
     }
 
     /// Records beacons seen at a moment, e.g. one CoreLocation ranging report.
@@ -105,7 +126,7 @@ public struct IBeaconSightings: Sendable {
     }
 
     /// The beacons seen within ``maximumAge`` before `date`, closest first, each with how
-    /// long ago it was last seen.
+    /// long ago it was last seen and how far the device may have moved since.
     public func measurements(at date: Date = .now) -> [IBeaconMeasurement] {
         let maximumAge = maximumAge.timeInterval
         return latest.values
@@ -114,6 +135,8 @@ public struct IBeaconSightings: Sendable {
                 guard age <= maximumAge else { return nil }
                 var measurement = entry.measurement
                 measurement.lastSeenAgo = .milliseconds(Int((age * 1000).rounded()))
+                // To the centimeter.
+                measurement.movedSince = (age * maximumSpeed * 100).rounded() / 100
                 return measurement
             }
             .sorted { lhs, rhs in

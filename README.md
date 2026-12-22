@@ -395,6 +395,11 @@ sightings.record(rangedBeacons.map { IBeaconMeasurement($0) })   // CLBeacons
 let position = try await client.locate(ibeacons: sightings.measurements())
 ```
 
+Each measurement says how far the device may have moved since (`movedSince`), assuming at
+most 1.5 m/s; set `sightings.maximumSpeed` for something else. Newer instances (from 40C3
+on) may also describe the precision as an ellipse (`precisionY`, `precisionRotation`) and
+tell the vertical one (`precisionZ`). The map draws a circle with the larger radius.
+
 Locating with iBeacons is experimental in c3nav: an instance only returns a position if
 its locator uses iBeacons and knows where its beacons are (c3nav's own locator doesn't use
 them yet, and returns `nil`). Instances that collect measurements for their editors may
@@ -549,7 +554,8 @@ let categories = slugs.compactMap { model.locations?.group(slug: $0) }
 ## How c3nav maps work
 
 - **API:** `https://<instance>/api/v2/`, docs at the same URL. Guest access uses the
-  header `X-API-Key: anonymous`.
+  header `X-API-Key: anonymous`, which can only read: `positioning/locate/` needs a session
+  key from `auth/session/`, which `C3NavClient` gets by itself.
 - **Coordinates:** meters in a flat, per-instance system, with `y` pointing up.
 - **Tiles:** Leaflet `CRS.Simple`. At zoom `z` one meter is `2^z` pixels; tiles are 256 px
   (served as 257 px, overlapping by one pixel), rows count downwards from `y = 0`, and

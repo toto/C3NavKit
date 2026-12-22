@@ -298,6 +298,7 @@ struct BeaconPositioningTests {
         #expect(positioning.position?.levelPoint == LevelPoint(levelID: 1, point: MapPoint(x: 191.53, y: 164.01)))
         #expect(positioning.positionDate == start + 2)
         #expect(positioning.beacons.map(\.lastSeenAgo) == [.seconds(2)])
+        #expect(positioning.beacons.map(\.movedSince) == [3])
         #expect(positioning.lastError == nil)
     }
 

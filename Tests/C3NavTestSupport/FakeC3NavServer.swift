@@ -197,6 +197,12 @@ public enum Fixtures {
     /// locates with iBeacons yet).
     public static let locateFound = #"{"location": {"id": "c:0:191.53:164.01", "slug": "c:0:191.53:164.01", "effective_slug": "c:0:191.53:164.01", "icon": null, "effective_icon": "my_location", "title": "Coordinates", "subtitle": "Hall H, B8, Level 0", "level": 1, "space": 500, "areas": [12, 13], "grid_square": "B8", "near_area": 12, "near_poi": 631, "nearby": [631, 646], "altitude": 0.5, "geometry": {"type": "Point", "coordinates": [191.53, 164.01]}}, "precision": 3.25, "suggested_peers": []}"#
 
+    /// Like ``locateFound``, with the precision ellipse of newer instances.
+    public static let locateFoundWithEllipse = locateFound.replacingOccurrences(
+        of: #""precision": 3.25"#,
+        with: #""precision": 3.25, "precision_y": 1.5, "precision_rot": 0.75, "precision_z": 2"#
+    )
+
     /// A `positioning/locate/` response without a position.
     public static let locateNotFound = #"{"location": null, "precision": null, "suggested_peers": []}"#
 
@@ -233,6 +239,7 @@ public enum Fixtures {
                "label_override": null, "groups": [], "point": [2, 200, 100], "add_search": "Bühne", "can_search": true}
             ]
             """,
+        C3NavClient.Path.session: #"{"key": "session:guest"}"#,
         C3NavClient.Path.updates: #"{"last_site_update": 1, "last_map_update": "map-1"}"#,
     ]
 }
