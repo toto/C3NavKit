@@ -19,6 +19,15 @@ struct GridTests {
         #expect(grid.cell(named: "B3")?.bounds == MapRect(minX: 100, minY: 0, maxX: 150, maxY: 10))
     }
 
+    @Test func swappedGridsNumberColumnsAndLetterRows() {
+        let grid = MapSettings.Grid(rows: [0, 10, 20, 30], cols: [100, 150, 200], invertY: true, swapAxes: true)
+        #expect(grid.columnBands.map(\.label) == ["1", "2"])
+        #expect(grid.rowBands.map(\.label) == ["A", "B", "C"])
+        #expect(grid.cell(named: "2a")?.bounds == MapRect(minX: 150, minY: 20, maxX: 200, maxY: 30))
+        #expect(grid.cell(at: MapPoint(x: 160, y: 5))?.name == "2C")
+        #expect(grid.cell(named: "A2") == nil)
+    }
+
     @Test func findsTheSquareAtAPoint() {
         #expect(grid.cell(at: MapPoint(x: 160, y: 15))?.name == "B2")
         #expect(grid.cell(at: MapPoint(x: 50, y: 15)) == nil)

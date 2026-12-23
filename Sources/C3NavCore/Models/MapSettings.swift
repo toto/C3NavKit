@@ -16,26 +16,45 @@ public struct MapSettings: Hashable, Sendable, Decodable {
         public let cols: [Double]
         public let invertX: Bool
         public let invertY: Bool
+        /// Whether columns are numbered and rows lettered, so squares are named "8B"
+        /// instead of "B8".
+        public let swapAxes: Bool
 
-        public init(rows: [Double], cols: [Double], invertX: Bool = false, invertY: Bool = false) {
+        public init(rows: [Double], cols: [Double], invertX: Bool = false, invertY: Bool = false, swapAxes: Bool = false) {
             self.rows = rows
             self.cols = cols
             self.invertX = invertX
             self.invertY = invertY
+            self.swapAxes = swapAxes
+        }
+
+        private enum CodingKeys: CodingKey {
+            case rows, cols, invertX, invertY, swapAxes
+        }
+
+        public init(from decoder: any Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            rows = try container.decode([Double].self, forKey: .rows)
+            cols = try container.decode([Double].self, forKey: .cols)
+            invertX = try container.decode(Bool.self, forKey: .invertX)
+            invertY = try container.decode(Bool.self, forKey: .invertY)
+            // Instances running older versions of c3nav (38C3 and before) don't send it.
+            swapAxes = try container.decodeIfPresent(Bool.self, forKey: .swapAxes) ?? false
         }
     }
 }
 
 extension MapSettings.Grid {
     /// The name of the square a point is in, e.g. "H8": a letter for the column and a
-    /// number for the row, like on the c3nav website. `nil` outside the grid.
+    /// number for the row, like on the c3nav website. With ``swapAxes``, it's a number for
+    /// the column and a letter for the row, e.g. "8H". `nil` outside the grid.
     public func square(at point: MapPoint) -> String? {
         let letters = Array("ABCDEFGHIJKLMNOPQRSTUVWXYZ")
         guard var column = Self.index(of: point.x, in: cols), var row = Self.index(of: point.y, in: rows) else { return nil }
         if invertX { column = cols.count - column }
         if invertY { row = rows.count - row }
-        guard column <= letters.count else { return nil }
-        return "\(letters[column - 1])\(row)"
+        guard (swapAxes ? row : column) <= letters.count else { return nil }
+        return swapAxes ? "\(column)\(letters[row - 1])" : "\(letters[column - 1])\(row)"
     }
 
     /// The squares a rectangle covers, e.g. "H8-J9", or one square's name if it is
@@ -53,10 +72,11 @@ extension MapSettings.Grid {
     /// those its bounds cover: the API rounds bounds outwards, so that can be a square
     /// more than c3nav says.
     public func squares(of location: Location) -> String? {
+        let format = swapAxes ? /\d+[A-Z](-\d+[A-Z])?/ : /[A-Z]\d+(-[A-Z]\d+)?/
         let named = location.subtitle
             .split(separator: ",")
             .map { $0.trimmingCharacters(in: .whitespaces) }
-            .first { $0.wholeMatch(of: /[A-Z]\d+(-[A-Z]\d+)?/) != nil }
+            .first { $0.wholeMatch(of: format) != nil }
         if let named {
             return named
         }

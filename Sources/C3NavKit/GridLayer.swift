@@ -1,7 +1,7 @@
 import C3NavCore
 import SwiftUI
 
-/// Draws the coordinate grid: its lines, and the column letters and row numbers along the
+/// Draws the coordinate grid: its lines, and the column and row labels along the
 /// top and leading edges of the view, like on the c3nav website.
 struct GridLayer: View {
     let viewport: MapViewport

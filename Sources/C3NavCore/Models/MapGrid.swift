@@ -41,20 +41,21 @@ extension MapSettings.Grid {
         return MapRect(minX: columnLines[0], minY: rowLines[0], maxX: columnLines[columnLines.count - 1], maxY: rowLines[rowLines.count - 1])
     }
 
-    /// The columns, "A" first. Like on the c3nav website, letters run from the left, or
-    /// from the right if `invertX` is set.
+    /// The columns, "A" first, or "1" first if `swapAxes` is set. Like on the c3nav
+    /// website, they run from the left, or from the right if `invertX` is set.
     public var columnBands: [Band] {
         let spans = Self.spans(between: columnLines)
         return (invertX ? spans.reversed() : spans).enumerated().map { index, range in
-            Band(label: Self.letters(for: index), range: range)
+            Band(label: swapAxes ? String(index + 1) : Self.letters(for: index), range: range)
         }
     }
 
-    /// The rows, "1" first. Numbers run from the bottom, or from the top if `invertY` is set.
+    /// The rows, "1" first, or "A" first if `swapAxes` is set. They run from the bottom,
+    /// or from the top if `invertY` is set.
     public var rowBands: [Band] {
         let spans = Self.spans(between: rowLines)
         return (invertY ? spans.reversed() : spans).enumerated().map { index, range in
-            Band(label: String(index + 1), range: range)
+            Band(label: swapAxes ? Self.letters(for: index) : String(index + 1), range: range)
         }
     }
 
@@ -72,7 +73,7 @@ extension MapSettings.Grid {
         return Cell(column: column, row: row)
     }
 
-    /// The square with a name like "B8", as location details give it. Case-insensitive.
+    /// The square with a name like "B8" ("8B" with `swapAxes`), as location details give it. Case-insensitive.
     public func cell(named name: String) -> Cell? {
         let name = name.trimmingCharacters(in: .whitespaces).uppercased()
         return cells.first { $0.name == name }
