@@ -106,7 +106,7 @@ public final class C3NavMapModel {
     }
     /// Outlines the space each marker reserves, for debugging the layout.
     public var showsMarkerFrames = false
-    /// Shows the coordinate grid's lines, column letters and row numbers, if the instance
+    /// Shows the coordinate grid's lines, column and row labels, if the instance
     /// has a ``grid``.
     public var showsGrid = false
     /// Shows a scale bar in the bottom leading corner.

@@ -417,7 +417,7 @@ C3NavMapView(model: model)
 Both are off by default:
 
 ```swift
-model.showsGrid = true    // grid lines, column letters and row numbers
+model.showsGrid = true    // grid lines, column and row labels
 model.showsScale = true   // a scale bar in the bottom leading corner
 
 // Jump to a grid square, e.g. the one location details mention.
@@ -428,6 +428,10 @@ if let cell = model.grid?.cell(named: "B8") {
 
 `model.grid` is `nil` on instances without a grid. Its `columnBands`, `rowBands` and
 `cells` are there for building a picker, and `cell(at:)` finds the square of a point.
+
+Labels follow the instance's settings: which side they count from (`invert_x`,
+`invert_y`), and whether columns are numbered and rows lettered (`swap_axes`), which names
+squares "8B" instead of "B8". There's nothing to configure in your app.
 
 ## Camera
 

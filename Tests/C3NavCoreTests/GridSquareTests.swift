@@ -21,6 +21,18 @@ struct GridSquareTests {
         #expect(inverted.squares(covering: MapRect(minX: 5, minY: 5, maxX: 25, maxY: 15)) == "A1-C2")
     }
 
+    @Test func swappedAxesPutTheNumberFirst() {
+        let swapped = MapSettings.Grid(rows: [0, 10, 20], cols: [0, 10, 20, 30], swapAxes: true)
+        #expect(swapped.square(at: MapPoint(x: 25, y: 15)) == "3B")
+        #expect(swapped.squares(covering: MapRect(minX: 5, minY: 5, maxX: 25, maxY: 15)) == "1A-3B")
+        let bounds = MapRect(minX: 9, minY: 5, maxX: 15, maxY: 15)
+        let area = Location(id: 1, kind: .area, slug: "a", title: "A", subtitle: "Assembly, 2A-2B, Hall Y, Level 2", bounds: bounds)
+        #expect(swapped.squares(of: area) == "2A-2B")
+        // Only columns are limited by the alphabet without swapped axes, only rows with them.
+        let wide = MapSettings.Grid(rows: [0, 10], cols: (0...30).map { Double($0) * 10 }, swapAxes: true)
+        #expect(wide.square(at: MapPoint(x: 295, y: 5)) == "30A")
+    }
+
     @Test func namesTheSquaresOfARectangle() {
         #expect(grid.squares(covering: MapRect(minX: 5, minY: 5, maxX: 25, maxY: 15)) == "A1-C2")
         #expect(grid.squares(covering: MapRect(minX: 11, minY: 1, maxX: 19, maxY: 9)) == "B1")

@@ -26,7 +26,16 @@ struct DecodingTests {
         #expect(settings.initialBounds == MapRect(minX: 30, minY: 85, maxX: 330, maxY: 260))
         #expect(settings.initialLevel == 1)
         #expect(settings.grid?.cols.count == 3)
+        // Older instances don't send `swap_axes`.
+        #expect(settings.grid?.swapAxes == false)
         #expect(settings.tileServer == URL(string: "https://tiles.39c3.c3nav.de/"))
+    }
+
+    @Test func gridWithSwappedAxes() throws {
+        let grid = try decode(MapSettings.Grid.self, from: #"{"rows": [0, 10], "cols": [0, 10], "invert_x": false, "invert_y": true, "swap_axes": true}"#)
+        #expect(grid.swapAxes)
+        #expect(grid.invertY)
+        #expect(!grid.invertX)
     }
 
     @Test func settingsWithoutOptionalFields() throws {
