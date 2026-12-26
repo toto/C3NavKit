@@ -221,11 +221,14 @@ public struct C3NavMapView: View {
                     RouteAnnotations(viewport: viewport, model: model, levelID: levelID, size: proxy.size)
                 }
             }
+        }
+        // An overlay, so it never makes the map larger, e.g. when a keyboard or a sheet covers
+        // most of it. The map's size and safe area move the scale bar in turn, without end.
+        .overlay(alignment: .bottomLeading) {
             if model.showsScale {
                 ScaleBar(pointsPerMeter: viewport.pointsPerMeter)
                     .padding(12)
                     .padding(model.coveredInsets)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
                     .allowsHitTesting(false)
             }
         }
