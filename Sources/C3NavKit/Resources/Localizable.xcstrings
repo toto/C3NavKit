@@ -261,6 +261,16 @@
         }
       }
     },
+    "GPS isn't available for this map.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "GPS ist für diese Karte nicht verfügbar."
+          }
+        }
+      }
+    },
     "Location access is off. Allow it in Settings to find your position.": {
       "localizations": {
         "de": {
@@ -587,6 +597,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Gehgeschwindigkeit"
+          }
+        }
+      }
+    },
+    "You're outside the area of this map.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Du bist außerhalb des Gebiets dieser Karte."
+          }
+        }
+      }
+    },
+    "Your position couldn't be determined.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deine Position konnte nicht bestimmt werden."
           }
         }
       }

@@ -2,7 +2,7 @@ import C3NavKit
 import Foundation
 import Synchronization
 
-/// While the "Simulate Positioning" debug switch is on, the explorer ranges made-up
+/// While the "Simulate Beacons" debug switch is on, the explorer ranges made-up
 /// beacons (``C3NavBeaconPositioning/simulated(client:beacons:maximumBeaconAge:)``), and
 /// this answers c3nav's `positioning/locate/` in its place: no c3nav instance locates
 /// with iBeacons yet. The position walks around the middle of the venue, once a minute.

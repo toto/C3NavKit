@@ -52,11 +52,11 @@ shown; it holds the camera, selection, loaded data and downloads.
 | `CFBundleLocalizations` containing `de` | To show the library's UI in German | Add German to your project's localizations, or list `en` and `de` in your Info.plist |
 | `BGTaskSchedulerPermittedIdentifiers`: `<your bundle ID>.offline.*` | Offline downloads continuing in the background (iOS) | Info.plist; any prefix starting with your bundle ID works, it must end in `.*` |
 | `UIBackgroundModes`: `processing` | Same | Info.plist, or *Signing & Capabilities ▸ Background Modes ▸ Background processing* |
-| `NSLocationWhenInUseUsageDescription` | Only with iBeacon positioning (`C3NavBeaconPositioning`) | Info.plist, e.g. "Finds where you are at the venue with its Bluetooth beacons." |
-| `NSLocationTemporaryUsageDescriptionDictionary` | Same, to ask for precise location when people allowed approximate location only (`fullAccuracyPurposeKey`) | Info.plist: your purpose key and why, e.g. "Beacons can only be found with your precise location." |
+| `NSLocationWhenInUseUsageDescription` | Only with positioning (`C3NavGPSPositioning`, `C3NavBeaconPositioning`) | Info.plist, e.g. "Finds where you are at the venue with GPS or its Bluetooth beacons." |
+| `NSLocationTemporaryUsageDescriptionDictionary` | Same, to ask for precise location when people allowed approximate location only (`fullAccuracyPurposeKey`) | Info.plist: your purpose key and why, e.g. "Your position on the map can only be found with your precise location." |
 
 Nothing else is needed: c3nav is reached over HTTPS, and no location or other permissions
-are requested unless you start iBeacon positioning.
+are requested unless you start positioning.
 
 A complete Info.plist for background downloads in German and English:
 
@@ -306,6 +306,53 @@ details; the building blocks' own texts are English and German.
 C3NavCore has everything without UI: `C3NavRouter` (or `C3NavClient.route(from:to:options:levels:mapVersion:)`)
 returns a `Route` with per-level `segments`, `steps`, `levelChanges` and `bounds(onLevel:)`.
 
+## Position (GPS)
+
+Optional, and off unless you ask: `C3NavGPSPositioning` shows where the device is on
+instances that say how their map relates to the real world (`map/projection/` in the API).
+40C3 does; 39C3 and before don't. Check `positioning.isAvailable` (or `model.projection`)
+to hide your button elsewhere.
+
+```swift
+@State private var positioning = C3NavGPSPositioning(model: model)
+
+// Once: waits up to 10 seconds for a position within 15 m (`desiredPrecision`), or takes
+// the best one. Throws C3NavGPSPositioning.Failure: access denied, outside the map, …
+model.userPosition = try await positioning.requestPosition()
+model.showUserPosition()
+
+// Continuously, until stopped.
+.task { positioning.start() }
+.onDisappear { positioning.stop() }
+.onChange(of: positioning.position) { model.userPosition = positioning.position }
+
+// positioning.state: .waitingForAuthorization, .denied, .running, …
+// positioning.failure: why there's no position, e.g. .outsideMap
+```
+
+**Accuracy.** GPS is for outdoors: inside halls it can be off by tens of meters. The map
+shows that with the circle around the dot. Positions that may be off by more than 100 m
+(`maximumPrecision`) or are outside the map are left out.
+
+**Levels.** GPS can't tell levels apart, so positions are on the level the map shows, and
+move along when people switch it. `position.isLevelAssumed` tells these from c3nav's.
+Directions from "My Location" start on that level.
+
+**Privacy.** Coordinates are converted on the device; c3nav isn't asked. Only directions
+from or to the position send c3nav the point on its map. The projection is stored with the
+map, so GPS also works offline.
+
+It follows the device without a `CLLocationManager`, so it doesn't interfere with your
+app's or with beacon positioning. `fullAccuracyPurposeKey` works as for beacons, below
+(not on macOS).
+
+C3NavCore has the conversion by itself: `client.projection()` returns a `MapProjection`, whose
+`mapPoint(latitude:longitude:)` returns the `MapPoint`. It supports (universal) transverse
+Mercator with offsets and rotations; for anything else it's `nil`, like without a projection.
+
+To try it in the Simulator, choose *Features ▸ Location ▸ Custom Location…*, e.g. 53.5617,
+9.9766 for 40C3, and GPS as the explorer's "Position Source".
+
 ## Position (iBeacons)
 
 Optional, and off unless you ask: c3nav can locate the device from the iBeacons it sees.
@@ -384,7 +431,7 @@ can't).
 To try it without beacons, e.g. in the Simulator, use
 `C3NavBeaconPositioning.simulated(client:)`: it reports three made-up c3nav beacons and
 never asks for location access, and everything else works as with real beacons. The
-explorer's "Simulate Positioning" debug switch uses it, and answers c3nav's request
+explorer's "Simulate Beacons" debug switch uses it, and answers c3nav's request
 itself (`PositioningSimulation.swift`) with a position walking around the venue.
 
 To do the ranging yourself, send the measurements with C3NavCore:

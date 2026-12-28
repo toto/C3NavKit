@@ -3,11 +3,11 @@ import SwiftUI
 
 struct ContentView: View {
     @State private var instance = Instance.default
-    @State private var model = makeModel(for: Instance.default)
+    @State private var model: C3NavMapModel
     @State private var favorites = Favorites(instance: Instance.default.url)
     @AppStorage(OfflineSimulation.defaultsKey) private var simulatesOffline = false
     @AppStorage(PositioningSimulation.defaultsKey) private var simulatesPositioning = false
-    @State private var positioning = ExplorerPositioning(client: makeClient(for: Instance.default), simulated: PositioningSimulation.isEnabled)
+    @State private var positioning: ExplorerPositioning
     @State private var showsDebugInfo = true
     @State private var appearance = C3NavMapAppearance.automatic
     @State private var showsSearch = false
@@ -31,6 +31,12 @@ struct ContentView: View {
     /// between the overview and step mode, which resizes the panel.
     @State private var reframesRouteUntil: Date?
 
+    init() {
+        let model = Self.makeModel(for: Instance.default)
+        _model = State(initialValue: model)
+        _positioning = State(initialValue: ExplorerPositioning(model: model, simulated: PositioningSimulation.isEnabled))
+    }
+
     var body: some View {
         NavigationStack {
             C3NavMapView(model: model)
@@ -46,7 +52,7 @@ struct ContentView: View {
                     if choosingOnMap == nil {
                         VStack(spacing: 8) {
                             if positioning.isLive {
-                                LivePositionChip(positioning: positioning.positioning) {
+                                LivePositionChip(positioning: positioning) {
                                     model.showUserPosition()
                                 }
                             }
@@ -137,8 +143,8 @@ struct ContentView: View {
         }
         .onChange(of: instance) {
             model = Self.makeModel(for: instance)
-            positioning.reset(client: model.client, simulated: simulatesPositioning)
-            model.userPosition = positioning.positioning.position
+            positioning.reset(model: model, simulated: simulatesPositioning)
+            model.userPosition = positioning.position
             favorites = Favorites(instance: instance.url)
             routePreferences = RoutePreferences(instance: instance.url)
             model.favoriteLocationIDs = favorites.ids
@@ -150,11 +156,11 @@ struct ContentView: View {
             Task { await model.load() }
         }
         // The map shows the last position found, with its accuracy circle.
-        .onChange(of: positioning.positioning.position) {
-            model.userPosition = positioning.positioning.position
+        .onChange(of: positioning.position) {
+            model.userPosition = positioning.position
         }
         .onChange(of: simulatesPositioning) {
-            positioning.reset(client: model.client, simulated: simulatesPositioning)
+            positioning.reset(model: model, simulated: simulatesPositioning)
         }
         .onChange(of: model.manifest, initial: true) {
             PositioningSimulation.setArea(model.manifest.flatMap(PositioningSimulation.Area.init))
@@ -284,8 +290,13 @@ extension ContentView {
                 Toggle("Marker Frames", systemImage: "rectangle.dashed", isOn: $model.showsMarkerFrames)
                 Toggle("Debug Info", systemImage: "ladybug", isOn: $showsDebugInfo)
                 Toggle("Simulate Offline", systemImage: "wifi.slash", isOn: $simulatesOffline)
+                Picker("Position Source", systemImage: "location.magnifyingglass", selection: $positioning.source) {
+                    Text("Beacons").tag(ExplorerPositioning.Source.beacons)
+                    Text("GPS").tag(ExplorerPositioning.Source.gps)
+                }
+                .pickerStyle(.menu)
                 Toggle("Live Position", systemImage: "location.circle", isOn: $positioning.isLive)
-                Toggle("Simulate Positioning", systemImage: "dot.radiowaves.left.and.right", isOn: $simulatesPositioning)
+                Toggle("Simulate Beacons", systemImage: "dot.radiowaves.left.and.right", isOn: $simulatesPositioning)
             }
         }
     }

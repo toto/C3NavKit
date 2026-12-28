@@ -230,6 +230,7 @@ public final class C3NavMapModel {
                 if let locations = await cache?.cachedLocations() {
                     apply(locations)
                 }
+                projection = await cache?.cachedProjection()
             }
         }
 
@@ -249,7 +250,32 @@ public final class C3NavMapModel {
                 return
             }
         }
+        // The map works without it.
+        async let projection = try? loadProjection()
         await loadLocations()
+        _ = await projection
+    }
+
+    /// Converts GPS coordinates to map coordinates, on instances that say how; see
+    /// ``C3NavGPSPositioning``. Loaded with the map and stored for offline use. `nil` until
+    /// then, and on instances without one.
+    public private(set) var projection: MapProjection?
+
+    /// Loads (or refreshes) the ``projection``. ``load()`` does this too.
+    ///
+    /// - Returns: The projection, or `nil` if the instance has none.
+    /// - Throws: The client's errors. ``projection`` stays what it was then.
+    @discardableResult
+    public func loadProjection() async throws -> MapProjection? {
+        let current = if let cache {
+            try await cache.currentProjection()
+        } else {
+            try await client.projection()
+        }
+        if projection != current {
+            projection = current
+        }
+        return current
     }
 
     /// Downloads the venue for offline use.
@@ -579,7 +605,8 @@ public final class C3NavMapModel {
 
     // MARK: User position
 
-    /// Where the device is, e.g. ``C3NavBeaconPositioning/position``. The map shows it as
+    /// Where the device is, e.g. ``C3NavBeaconPositioning/position`` or
+    /// ``C3NavGPSPositioning/position``. The map shows it as
     /// a dot with a translucent circle as large as its ``C3NavPosition/precision``, like
     /// Maps does, and faded on other levels. `nil` shows nothing.
     public var userPosition: C3NavPosition?

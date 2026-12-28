@@ -4,8 +4,8 @@ import Foundation
 public enum RouteEndpoint: Hashable, Sendable {
     case location(Location)
     case point(DroppedPoint)
-    /// Where c3nav put the device, e.g. ``C3NavBeaconPositioning/position``. A snapshot:
-    /// the route doesn't follow the device.
+    /// Where the device is, e.g. ``C3NavBeaconPositioning/position`` or
+    /// ``C3NavGPSPositioning/position``. A snapshot: the route doesn't follow the device.
     case userPosition(C3NavPosition)
 
     /// What the endpoint is called, e.g. "Hall 1", "Dropped Pin" or "My Location".
@@ -51,7 +51,7 @@ public enum RouteEndpoint: Hashable, Sendable {
         switch self {
         case .location(let location): .location(location.id)
         case .point(let point): .custom(point.customLocationID)
-        // c3nav names the position as a custom location itself.
+        // The position's ID is a custom location, by c3nav or like it names them.
         case .userPosition(let position): .custom(position.id)
         }
     }
