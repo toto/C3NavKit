@@ -399,6 +399,8 @@ circle as large as the position's `precision` (how far off it may be), beneath t
 markers. On other levels both are faded. New positions glide there. `showUserPosition()`
 switches to its level and frames the circle. Change the color, dot size and opacities
 with `.c3navUserPositionStyle(_:)`. Any position works, not only ones from beacons.
+Set `model.onUserPositionTap` to make the dot tappable, e.g. to show details about the
+position. `revealUserPosition()` moves the map only if the dot is covered or out of view.
 
 **Precise location.** CoreLocation finds no beacons with approximate location. Set
 `fullAccuracyPurposeKey` to a key of your Info.plist's

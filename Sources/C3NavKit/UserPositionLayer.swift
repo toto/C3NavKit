@@ -75,8 +75,13 @@ struct UserPositionDot: View {
     let position: C3NavPosition
     let levelID: Int
     let size: CGSize
+    /// Without it, taps go through to the map.
+    var onTap: (@MainActor () -> Void)?
 
     @Environment(\.c3navUserPositionStyle) private var style
+
+    /// The dot is small, so taps right next to it count too.
+    private static let minimumTapSize: CGFloat = 44
 
     var body: some View {
         let color = style.color ?? Color.accentColor
@@ -90,12 +95,21 @@ struct UserPositionDot: View {
             }
             .shadow(color: .black.opacity(0.3), radius: 3, y: 1)
             .frame(width: style.dotSize, height: style.dotSize)
-            .position(viewport.screenPoint(for: position.point, in: size))
-            .opacity(position.levelID == levelID ? 1 : style.otherLevelOpacity)
-            .animation(.easeInOut(duration: 0.4), value: position)
-            .allowsHitTesting(false)
+            .padding(max((Self.minimumTapSize - style.dotSize) / 2, 0))
+            .contentShape(Circle())
+            .onTapGesture {
+                onTap?()
+            }
+            .allowsHitTesting(onTap != nil)
             .accessibilityElement()
             .accessibilityLabel(Text("Your Position", bundle: .module))
             .accessibilityValue(Text(position.subtitle))
+            .accessibilityAddTraits(onTap != nil ? .isButton : [])
+            .accessibilityAction {
+                onTap?()
+            }
+            .position(viewport.screenPoint(for: position.point, in: size))
+            .opacity(position.levelID == levelID ? 1 : style.otherLevelOpacity)
+            .animation(.easeInOut(duration: 0.4), value: position)
     }
 }
