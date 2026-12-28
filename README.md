@@ -590,3 +590,7 @@ let categories = slugs.compactMap { model.locations?.group(slug: $0) }
 - [x] Dark map
 - [x] Coordinate grid, scale bar, jump to a grid square
 - [ ] Server-side map themes
+
+## License
+
+C3NavKit is available under the [MIT license](LICENSE).
