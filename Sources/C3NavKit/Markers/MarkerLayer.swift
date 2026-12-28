@@ -36,7 +36,7 @@ struct MarkerLayer: View, Animatable {
                     showsFrame: model.showsMarkerFrames
                 )
                 .onTapGesture {
-                    model.selectedLocationID = placement.id
+                    model.markerTapped(locationID: placement.id)
                 }
                 .position(visible.center)
                 // Markers move with the map; only showing and hiding them is animated.

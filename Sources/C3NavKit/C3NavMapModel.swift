@@ -660,6 +660,35 @@ public final class C3NavMapModel {
     func dropPin(at screenPoint: CGPoint) {
         guard allowsDroppingPins, let point = droppablePoint(at: screenPoint) else { return }
         droppedPin = point
+        ignoresTapEndingPress = true
+    }
+
+    /// Whether the current touch dropped a pin. Lifting the finger right after that still counts
+    /// as a tap, which must not remove the pin again.
+    @ObservationIgnored private var ignoresTapEndingPress = false
+
+    /// Called by ``C3NavMapView`` as soon as a finger or mouse button goes down.
+    func touchDidBegin() {
+        ignoresTapEndingPress = false
+    }
+
+    /// Whether a tap is one of its own, not the end of the long press that dropped a pin.
+    private func acceptsTap() -> Bool {
+        defer { ignoresTapEndingPress = false }
+        return !ignoresTapEndingPress
+    }
+
+    /// Called by ``C3NavMapView`` on a tap beside the markers.
+    func mapTapped() {
+        guard acceptsTap() else { return }
+        selectedLocationID = nil
+        droppedPin = nil
+    }
+
+    /// Called by ``C3NavMapView`` on a tap on a marker.
+    func markerTapped(locationID: Int) {
+        guard acceptsTap() else { return }
+        selectedLocationID = locationID
     }
 
     // MARK: - Location details
