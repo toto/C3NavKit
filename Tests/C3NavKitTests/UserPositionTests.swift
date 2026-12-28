@@ -1,6 +1,7 @@
 import C3NavTestSupport
 import CoreGraphics
 import Foundation
+import SwiftUI
 import Testing
 @testable import C3NavCore
 @testable import C3NavKit
@@ -40,6 +41,28 @@ struct UserPositionTests {
         model.showUserPosition(animated: false)
         #expect(model.viewport == viewport)
         #expect(model.selectedLevelID == 1)
+    }
+
+    @Test func revealsThePositionOnlyWhenOutOfView() {
+        let model = makeModel()
+        model.userPosition = position
+        model.showUserPosition(animated: false)
+        let viewport = model.viewport
+        model.revealUserPosition(animated: false)
+        #expect(model.viewport == viewport)
+
+        // A sheet covers the dot: it moves to the middle of the rest, at the same zoom.
+        model.setContentInsets(EdgeInsets(top: 0, leading: 0, bottom: 500, trailing: 0), animated: false)
+        model.revealUserPosition(animated: false)
+        let dot = model.viewport.screenPoint(for: position.point, in: model.viewSize)
+        #expect(abs(dot.x - 200) < 0.01)
+        #expect(abs(dot.y - 150) < 0.01)
+        #expect(model.viewport.zoom == viewport.zoom)
+
+        // From another level, it goes back to the position's.
+        model.selectedLevelID = 1
+        model.revealUserPosition(animated: false)
+        #expect(model.selectedLevelID == 4)
     }
 
     @Test func circleIsAsLargeAsThePrecision() {

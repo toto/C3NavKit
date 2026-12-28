@@ -611,6 +611,10 @@ public final class C3NavMapModel {
     /// Maps does, and faded on other levels. `nil` shows nothing.
     public var userPosition: C3NavPosition?
 
+    /// Called when the person taps the dot at ``userPosition``, e.g. to show details about
+    /// it. While `nil`, the dot lets taps through to the map.
+    public var onUserPositionTap: (@MainActor () -> Void)?
+
     /// Switches to the level of ``userPosition`` and moves the map to it, with its
     /// accuracy circle in view.
     public func showUserPosition(animated: Bool = true) {
@@ -619,6 +623,20 @@ public final class C3NavMapModel {
         let radius = max(position.precision ?? 0, 10)
         let point = position.point
         frame(MapRect(minX: point.x - radius, minY: point.y - radius, maxX: point.x + radius, maxY: point.y + radius), padding: 40, maximumZoom: 3.5, animated: animated)
+    }
+
+    /// Moves the map so ``userPosition`` is visible and not covered by your UI (see
+    /// ``contentInsets``), keeping the zoom. Does nothing if it's already in view.
+    public func revealUserPosition(animated: Bool = true) {
+        guard let position = userPosition,
+              !isInView(position.point, onLevel: position.levelID) else { return }
+        selectedLevelID = position.levelID
+        let insets = coveredInsets
+        let current = viewport.screenPoint(for: position.point, in: viewSize)
+        setViewport(viewport.panned(by: CGSize(
+            width: insets.leading + (viewSize.width - insets.leading - insets.trailing) / 2 - current.x,
+            height: insets.top + (viewSize.height - insets.top - insets.bottom) / 2 - current.y
+        )), animated: animated)
     }
 
     // MARK: Dropped pins
@@ -886,6 +904,12 @@ public final class C3NavMapModel {
     /// ``contentInsets``), keeping the zoom. Does nothing if it's already in view.
     public func revealSelectedLocation(animated: Bool = true) {
         guard let location = selectedLocation, let point = location.point else { return }
+        guard !isInView(point.point, onLevel: point.levelID) else { return }
+        select(location, animated: animated, zoom: viewport.zoom)
+    }
+
+    /// Whether a point is on the level shown, in the part of the map your UI doesn't cover.
+    private func isInView(_ point: MapPoint, onLevel levelID: Int) -> Bool {
         let insets = coveredInsets
         let uncovered = CGRect(
             x: insets.leading,
@@ -893,10 +917,8 @@ public final class C3NavMapModel {
             width: viewSize.width - insets.leading - insets.trailing,
             height: viewSize.height - insets.top - insets.bottom
         ).insetBy(dx: 30, dy: 30)
-        let isVisible = point.levelID == selectedLevelID
-            && uncovered.contains(viewport.screenPoint(for: point.point, in: viewSize))
-        guard !isVisible else { return }
-        select(location, animated: animated, zoom: viewport.zoom)
+        return levelID == selectedLevelID
+            && uncovered.contains(viewport.screenPoint(for: point, in: viewSize))
     }
 
     /// The viewport on screen at `date`: ``viewport``, or somewhere on the way there while

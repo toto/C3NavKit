@@ -213,7 +213,7 @@ public struct C3NavMapView: View {
             }
             if let position = model.userPosition {
                 GeometryReader { proxy in
-                    UserPositionDot(viewport: viewport, position: position, levelID: levelID, size: proxy.size)
+                    UserPositionDot(viewport: viewport, position: position, levelID: levelID, size: proxy.size, onTap: model.onUserPositionTap)
                 }
             }
             if model.directions?.route != nil || model.droppedPin != nil {
