@@ -153,14 +153,14 @@ public struct C3NavMapView: View {
         .gesture(panAndZoomGesture)
         // Any touch stops the map gliding, like in a scroll view.
         .onTouchDown {
+            model.touchDidBegin()
             model.stopAnimation()
         }
         .onTapGesture(count: 2) { location in
             model.zoom(by: 1, around: location, animated: true)
         }
         .onTapGesture {
-            model.selectedLocationID = nil
-            model.droppedPin = nil
+            model.mapTapped()
         }
         .onLongPress(isEnabled: model.allowsDroppingPins) { location in
             model.dropPin(at: location)

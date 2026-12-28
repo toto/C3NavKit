@@ -45,6 +45,34 @@ struct SelectionTests {
         #expect(model.viewport == MapViewport(center: MapPoint(x: 100, y: 80), zoom: 3.5))
     }
 
+    @Test func tapEndingALongPressKeepsTheDroppedPin() {
+        let model = makeModel()
+        model.allowsDroppingPins = true
+        let center = CGPoint(x: 170, y: 300)
+
+        model.touchDidBegin()
+        model.dropPin(at: center)
+        model.mapTapped()
+        #expect(model.droppedPin != nil)
+        // The next tap removes it.
+        model.touchDidBegin()
+        model.mapTapped()
+        #expect(model.droppedPin == nil)
+
+        // The same on a marker, also when the long press didn't end with a tap.
+        model.touchDidBegin()
+        model.dropPin(at: center)
+        model.markerTapped(locationID: 10)
+        #expect(model.droppedPin != nil)
+        #expect(model.selectedLocationID == nil)
+        model.touchDidBegin()
+        model.dropPin(at: center)
+        model.touchDidBegin()
+        model.markerTapped(locationID: 10)
+        #expect(model.droppedPin == nil)
+        #expect(model.selectedLocationID == 10)
+    }
+
     @Test func selectingAnAreaFitsItsBounds() {
         let model = makeModel()
         model.select(area, animated: false)
