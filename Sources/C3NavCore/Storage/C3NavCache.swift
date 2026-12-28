@@ -41,6 +41,25 @@ public struct C3NavCache: Sendable {
         return client.makeManifest(bounds: resolvedBounds.bounds, settings: resolvedSettings, levels: resolvedLevels)
     }
 
+    // MARK: - Projection
+
+    /// The stored projection; `nil` if none is stored or the instance has none.
+    public func cachedProjection() async -> MapProjection? {
+        await cached(C3NavClient.Path.projection, as: ProjectionResponse.self)?.projection
+    }
+
+    /// The current projection, stored for offline use; `nil` if the instance has none.
+    public func currentProjection() async throws -> MapProjection? {
+        do {
+            if let fresh = try await refresh(C3NavClient.Path.projection, as: ProjectionResponse.self) {
+                return fresh.projection
+            }
+        } catch C3NavError.httpStatus(404, _) {
+            return nil
+        }
+        return await cachedProjection()
+    }
+
     // MARK: - Locations
 
     public func cachedLocations() async -> LocationCatalog? {

@@ -206,6 +206,14 @@ public enum Fixtures {
     /// A `positioning/locate/` response without a position.
     public static let locateNotFound = #"{"location": null, "precision": null, "suggested_peers": []}"#
 
+    /// How 40C3 converts GPS coordinates to its map's.
+    public static let pipeline40C3 = "+proj=pipeline +step +proj=utm +zone=33 +ellps=GRS80 +units=m +step +proj=affine +xoff=-166910.0 +yoff=-5946510.0 +step +proj=affine +s11=0.7553961896900085 +s12=-0.6552683393860996 +s21=0.6552683393860996 +s22=0.7553961896900085 +no_defs"
+
+    /// The `map/projection/` response of 40C3.
+    public static let projection40C3 = """
+        {"pipeline": "\(pipeline40C3)", "proj4": "+proj=utm +zone=33 +ellps=GRS80 +units=m +no_defs", "zero_point": [166910.0, 5946510.0], "rotation": -40.94, "rotation_matrix": [0.7553961896900085, -0.6552683393860996, 0.0, 0.0, 0.6552683393860996, 0.7553961896900085, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0]}
+        """
+
     /// A 4 × 4 px PNG in one shade of grey.
     public static func png(gray: UInt8) -> Data {
         let context = CGContext(data: nil, width: 4, height: 4, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue)!
@@ -239,6 +247,7 @@ public enum Fixtures {
                "label_override": null, "groups": [], "point": [2, 200, 100], "add_search": "Bühne", "can_search": true}
             ]
             """,
+        C3NavClient.Path.projection: #"{"pipeline": null}"#,
         C3NavClient.Path.session: #"{"key": "session:guest"}"#,
         C3NavClient.Path.updates: #"{"last_site_update": 1, "last_map_update": "map-1"}"#,
     ]

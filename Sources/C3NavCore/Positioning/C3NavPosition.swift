@@ -1,6 +1,7 @@
 import Foundation
 
-/// Where c3nav thinks the device is, from `/api/v2/positioning/locate/`.
+/// Where the device is: where c3nav puts it, from `/api/v2/positioning/locate/`, or made
+/// from GPS on the device.
 public struct C3NavPosition: Hashable, Sendable {
     /// The custom location ID c3nav gave the position, e.g. `c:0:191.53:164.01`.
     public var id: String
@@ -34,6 +35,8 @@ public struct C3NavPosition: Hashable, Sendable {
     public var nearbyIDs: [Int]
     /// The ground altitude at the position, if c3nav knows it.
     public var altitude: Double?
+    /// Whether ``levelID`` is a guess, as GPS can't tell levels apart.
+    public var isLevelAssumed: Bool
 
     public init(
         id: String,
@@ -51,7 +54,8 @@ public struct C3NavPosition: Hashable, Sendable {
         nearAreaID: Int? = nil,
         nearPOIID: Int? = nil,
         nearbyIDs: [Int] = [],
-        altitude: Double? = nil
+        altitude: Double? = nil,
+        isLevelAssumed: Bool = false
     ) {
         self.id = id
         self.title = title
@@ -69,6 +73,23 @@ public struct C3NavPosition: Hashable, Sendable {
         self.nearPOIID = nearPOIID
         self.nearbyIDs = nearbyIDs
         self.altitude = altitude
+        self.isLevelAssumed = isLevelAssumed
+    }
+
+    /// A position found on the device, without c3nav, on a level that's assumed. Pass a
+    /// main level: c3nav doesn't route from intermediate ones.
+    public init(point: MapPoint, assumedLevel level: Level, precision: Double?, grid: MapSettings.Grid? = nil) {
+        let custom = DroppedPoint(point: point, level: level, grid: grid)
+        self.init(
+            id: custom.customLocationID,
+            title: String(localized: "My Location", bundle: .module),
+            subtitle: custom.subtitle,
+            levelID: level.id,
+            point: point,
+            precision: precision,
+            gridSquare: grid?.square(at: point),
+            isLevelAssumed: true
+        )
     }
 
     public var levelPoint: LevelPoint {
@@ -105,5 +126,6 @@ extension C3NavPosition: Decodable {
         nearPOIID = try container.decodeIfPresent(Int.self, forKey: .nearPoi)
         nearbyIDs = try container.decodeIfPresent([Int].self, forKey: .nearby) ?? []
         altitude = try container.decodeIfPresent(Double.self, forKey: .altitude)
+        isLevelAssumed = false
     }
 }

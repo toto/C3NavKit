@@ -68,6 +68,17 @@ public struct C3NavClient: Sendable {
         try await get(Path.details(id))
     }
 
+    /// How to convert GPS coordinates to map coordinates, or `nil` if the instance doesn't
+    /// say or it's not supported; see ``MapProjection``.
+    public func projection() async throws -> MapProjection? {
+        do {
+            return try await get(Path.projection, as: ProjectionResponse.self).projection
+        } catch C3NavError.httpStatus(404, _) {
+            // Versions of c3nav from before it had projections.
+            return nil
+        }
+    }
+
     /// Fetches bounds, settings and levels in parallel.
     public func manifest() async throws -> MapManifest {
         async let bounds = self.bounds()
@@ -232,6 +243,7 @@ public struct C3NavClient: Sendable {
         public static let wayTypes = "mapdata/waytypes/"
         public static let route = "routing/route/"
         public static let locate = "positioning/locate/"
+        public static let projection = "map/projection/"
         public static let session = "auth/session/"
 
         public static func details(_ locationID: Int) -> String {
