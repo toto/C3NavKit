@@ -102,7 +102,8 @@ public final class C3NavGPSPositioning {
     /// ``accessPointPrecision``. That also works on instances without a projection.
     /// Otherwise, and while not connected to the venue's Wi-Fi, nothing changes.
     ///
-    /// Works on iOS and Mac Catalyst, and needs the *Access Wi-Fi Information* capability
+    /// Works on iOS, not on Mac Catalyst, where the system refuses to tell the access point
+    /// even with location access. Needs the *Access Wi-Fi Information* capability
     /// (`com.apple.developer.networking.wifi-info`). Set it before looking for the position.
     public var usesWiFi = false {
         didSet {
@@ -783,7 +784,7 @@ extension GPSUpdate {
 }
 
 #if os(iOS)
-/// The Wi-Fi access point the device is connected to, also on Mac Catalyst.
+/// The Wi-Fi access point the device is connected to. macOS doesn't tell Mac Catalyst apps.
 enum ConnectedAccessPoint {
     /// `nil` without Wi-Fi, the *Access Wi-Fi Information* capability or precise location.
     @MainActor
