@@ -12,7 +12,7 @@
 		<string>ch.kollba.c3navtest.offline.*</string>
 	</array>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>Finds where you are at the venue with GPS or its Bluetooth beacons.</string>
+	<string>Finds where you are at the venue with GPS, Wi-Fi or its Bluetooth beacons.</string>
 	<key>NSLocationTemporaryUsageDescriptionDictionary</key>
 	<dict>
 		<key>Positioning</key>
