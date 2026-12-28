@@ -501,7 +501,7 @@ struct Instance: Identifiable, Hashable {
     var id: URL { url }
 
     static let known = [
-        Instance(name: "40C3 (Staging)", url: URL(string: "https://40c3.c3nav.de")!),
+        Instance(name: "40C3", url: URL(string: "https://40c3.c3nav.de")!),
         Instance(name: "39C3", url: URL(string: "https://39c3.c3nav.de")!),
         Instance(name: "38C3", url: URL(string: "https://38c3.c3nav.de")!),
         Instance(name: "37C3", url: URL(string: "https://37c3.c3nav.de")!),
