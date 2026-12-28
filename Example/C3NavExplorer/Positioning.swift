@@ -26,7 +26,8 @@ final class ExplorerPositioning {
         }
     }
 
-    /// Whether GPS also uses the connected Wi-Fi access point, e.g. to tell the level.
+    /// Whether GPS also uses the connected Wi-Fi access point, e.g. to tell the level, and on
+    /// Macs all access points around.
     var usesWiFi = false {
         didSet {
             guard usesWiFi != oldValue else { return }

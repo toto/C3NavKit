@@ -44,6 +44,20 @@ final class FakeGPS {
 @MainActor
 final class FakeWiFi {
     var accessPoint = WiFiMeasurement(bssid: "0:1:2:3:4:5", ssid: "40C3")
+    /// What a scan finds; `nil` if it fails.
+    var scanned: [WiFiMeasurement]? = [
+        WiFiMeasurement(bssid: "0:1:2:3:4:5", ssid: "40C3", signalStrength: -70)!,
+        WiFiMeasurement(bssid: "0:1:2:3:4:6", ssid: "40C3", signalStrength: -50)!,
+    ]
+    var scanDuration: Duration = .zero
+    private(set) var scans = 0
+
+    func scan() async throws -> [WiFiMeasurement] {
+        scans += 1
+        try await Task.sleep(for: scanDuration)
+        guard let scanned else { throw CocoaError(.featureUnsupported) }
+        return scanned
+    }
 }
 
 @MainActor
@@ -67,7 +81,7 @@ struct GPSPositioningTests {
     }
 
     /// Uses Wi-Fi, connected to an access point that c3nav knows on level 2, at (100, 80).
-    func makeWiFiPositioning(isKnown: Bool = true) async -> C3NavGPSPositioning {
+    func makeWiFiPositioning(isKnown: Bool = true, scans: Bool = false) async -> C3NavGPSPositioning {
         let found = Fixtures.locateFound
             .replacingOccurrences(of: #""level": 1"#, with: #""level": 2"#)
             .replacingOccurrences(of: "[191.53, 164.01]", with: "[100, 80]")
@@ -75,8 +89,9 @@ struct GPSPositioningTests {
         server.setResponse(Data((isKnown ? found : Fixtures.locateNotFound).utf8), for: C3NavClient.Path.locate)
         let model = C3NavMapModel(client: server.client, storage: .inMemory)
         await model.load()
-        let positioning = C3NavGPSPositioning(model: model, updates: gps.updates, accessPoint: { [wifi] in wifi.accessPoint })
+        let positioning = C3NavGPSPositioning(model: model, updates: gps.updates, accessPoint: { [wifi] in wifi.accessPoint }, scan: scans ? wifi.scan : nil)
         positioning.accessPointInterval = .milliseconds(20)
+        positioning.scanInterval = .milliseconds(20)
         positioning.usesWiFi = true
         return positioning
     }
@@ -359,6 +374,85 @@ struct GPSPositioningTests {
         expect(try await request.value, x: 100, y: 80)
         positioning.usesWiFi = false
         #expect(!positioning.isAvailable)
+        #expect(positioning.position == nil)
+    }
+
+    // MARK: - Wi-Fi scans
+
+    @Test func requestsScan() async throws {
+        let positioning = await makeWiFiPositioning(scans: true)
+        wifi.accessPoint = nil
+        positioning.gpsGracePeriod = .milliseconds(20)
+        let request = Task { try await positioning.requestPosition() }
+        try await until { gps.isRunning }
+        #expect(wifi.scans == 0)
+        gps.report(east: 110, north: 80, precision: 80)
+        let position = try await request.value
+        expect(position, x: 100, y: 80)
+        #expect(position.levelID == 2)
+        #expect(position.precision == 30)
+        #expect(wifi.scans == 1)
+        let body = try #require(server.postedBodies(to: C3NavClient.Path.locate).first)
+        let peers = try #require((JSONSerialization.jsonObject(with: body) as? [String: Any])?["wifi_peers"] as? [[String: Any]])
+        #expect(peers.map { $0["rssi"] as? Int } == [-70, -50])
+    }
+
+    @Test func goodGPSDoesntWaitForTheScan() async throws {
+        let positioning = await makeWiFiPositioning(scans: true)
+        wifi.scanDuration = .seconds(20)
+        let request = Task { try await positioning.requestPosition(timeout: .seconds(15)) }
+        let start = ContinuousClock.now
+        try await until { gps.isRunning }
+        gps.report(east: 110, north: 80, precision: 10)
+        let position = try await request.value
+        expect(position, x: 110, y: 80)
+        #expect(position.levelID == 2)
+        #expect(ContinuousClock.now - start < .seconds(10))
+    }
+
+    @Test func slowScansGiveWayToTheAccessPoint() async throws {
+        let positioning = await makeWiFiPositioning(scans: true)
+        wifi.scanDuration = .seconds(20)
+        let request = Task { try await positioning.requestPosition(timeout: .milliseconds(500)) }
+        try await until { gps.isRunning }
+        gps.report(east: 110, north: 80, precision: 80)
+        expect(try await request.value, x: 100, y: 80)
+    }
+
+    @Test func failedScansChangeNothing() async throws {
+        let positioning = await makeWiFiPositioning(scans: true)
+        wifi.accessPoint = nil
+        wifi.scanned = nil
+        let request = Task { try await positioning.requestPosition() }
+        try await until { gps.isRunning }
+        gps.report(east: 110, north: 80, precision: 10)
+        let position = try await request.value
+        expect(position, x: 110, y: 80)
+        #expect(position.isLevelAssumed)
+        #expect(lookups == 0)
+    }
+
+    @Test func scansWhileRunning() async throws {
+        let positioning = await makeWiFiPositioning(scans: true)
+        wifi.accessPoint = nil
+        positioning.start()
+        try await until { gps.isRunning }
+        gps.send(GPSUpdate(authorization: .notDetermined))
+        try await Task.sleep(for: .milliseconds(100))
+        // Not before location access is allowed.
+        #expect(wifi.scans == 0)
+        gps.send(GPSUpdate(isUnavailable: true))
+        try await until { positioning.position?.levelID == 2 && wifi.scans > 1 }
+
+        // Nothing goes to c3nav from elsewhere.
+        gps.report(east: 5000)
+        try await until { positioning.failure == .outsideMap }
+        try await Task.sleep(for: .milliseconds(100))
+        let scans = wifi.scans
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(wifi.scans == scans)
+
+        positioning.stop()
         #expect(positioning.position == nil)
     }
 

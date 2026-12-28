@@ -295,7 +295,7 @@ extension ContentView {
                     Text("GPS").tag(ExplorerPositioning.Source.gps)
                 }
                 .pickerStyle(.menu)
-                #if os(iOS)
+                #if !os(visionOS)
                 if positioning.source == .gps {
                     Toggle("Use Wi-Fi", systemImage: "wifi", isOn: $positioning.usesWiFi)
                 }

@@ -54,7 +54,7 @@ shown; it holds the camera, selection, loaded data and downloads.
 | `UIBackgroundModes`: `processing` | Same | Info.plist, or *Signing & Capabilities ▸ Background Modes ▸ Background processing* |
 | `NSLocationWhenInUseUsageDescription` | Only with positioning (`C3NavGPSPositioning`, `C3NavBeaconPositioning`) | Info.plist, e.g. "Finds where you are at the venue with GPS or its Bluetooth beacons." |
 | `NSLocationTemporaryUsageDescriptionDictionary` | Same, to ask for precise location when people allowed approximate location only (`fullAccuracyPurposeKey`) | Info.plist: your purpose key and why, e.g. "Your position on the map can only be found with your precise location." |
-| `com.apple.developer.networking.wifi-info` | Only with `C3NavGPSPositioning.usesWiFi` (iOS and Mac Catalyst) | *Signing & Capabilities ▸ Access Wi-Fi Information* |
+| `com.apple.developer.networking.wifi-info` | Only with `C3NavGPSPositioning.usesWiFi` on iOS; Macs don't need it | *Signing & Capabilities ▸ Access Wi-Fi Information* |
 | `com.apple.security.personal-information.location` | macOS and Mac Catalyst, sandboxed apps with positioning | *Signing & Capabilities ▸ App Sandbox ▸ Location* |
 
 Nothing else is needed: c3nav is reached over HTTPS, and no location or other permissions
@@ -340,7 +340,7 @@ shows that with the circle around the dot. Positions that may be off by more tha
 move along when people switch it. `position.isLevelAssumed` tells these from c3nav's.
 Directions from "My Location" start on that level.
 
-**Wi-Fi.** On iOS and Mac Catalyst, the access point the device is connected to can tell
+**Wi-Fi.** On iOS, macOS and Mac Catalyst, the access point the device is connected to can tell
 the level:
 
 ```swift
@@ -352,13 +352,30 @@ point's level, and at the access point itself while GPS is off by more than 30 m
 (`accessPointPrecision`). That also works on instances without a projection. If c3nav doesn't
 know it, or the device isn't on the venue's Wi-Fi, nothing changes. Neither does it if GPS
 is sure that the device is elsewhere: devices stay connected for a while when they move away.
-The system tells the connected access point only, not the others around, and none in the
+iOS tells the connected access point only, not the others around, and none in the
 Simulator. To send access points you know from elsewhere, use
 `client.locate(wifi: [WiFiMeasurement(…)])`.
 
+**Wi-Fi scans on Macs.** On macOS and Mac Catalyst, `usesWiFi` also scans for all access
+points around with CoreWLAN, and c3nav finds a position between the strongest ones it knows.
+That works without being connected to the venue's Wi-Fi. A scan takes several seconds, so
+`requestPosition()` takes longer unless GPS and the connected access point are good enough;
+while following the position, there are 10 seconds between scans. To use scans by themselves:
+
+```swift
+// Needs location access, which the scanner doesn't ask for.
+let accessPoints = try await C3NavWiFiScanner.scan()
+let position = try await model.client.locate(wifi: accessPoints)
+```
+
+Networks that are hidden or whose name ends in `_nomap` are left out. Apple's headers mark
+CoreWLAN as unavailable on Mac Catalyst, though it works there, so C3NavKit looks up its public
+classes at runtime. Keep that in mind for App Store review.
+
 **Privacy.** Coordinates are converted on the device; c3nav isn't asked. Only directions
 from or to the position send c3nav the point on its map, and `usesWiFi` (off by default) the
-access point's address and network name. The projection is stored with the
+access point's address and network name; on Macs those of all access points around, with
+their signal strengths, unless GPS is sure that the device is outside the map. The projection is stored with the
 map, so GPS also works offline.
 
 It follows the device without a `CLLocationManager`, so it doesn't interfere with your

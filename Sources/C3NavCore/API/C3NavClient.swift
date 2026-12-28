@@ -158,7 +158,8 @@ public struct C3NavClient: Sendable {
     /// Asks c3nav where the device is, from the Wi-Fi access points and iBeacons it sees.
     ///
     /// c3nav finds a position from access points it knows the place of. With a single one,
-    /// that's the access point's own position, on its level and without a precision.
+    /// that's the access point's own position, on its level and without a precision. With
+    /// more, it's between the strongest ones.
     ///
     /// Locating with iBeacons is experimental in c3nav: an instance only finds a position
     /// from them if its locator uses iBeacons and knows where the beacons are. Instances
@@ -166,7 +167,8 @@ public struct C3NavClient: Sendable {
     /// users who allowed that.
     ///
     /// - Parameters:
-    ///   - wifi: The access points the device sees. iOS only tells the connected one.
+    ///   - wifi: The access points the device sees. iOS only tells the connected one; Macs
+    ///     can scan, see `C3NavWiFiScanner` in C3NavKit.
     ///   - ibeacons: The beacons the device sees; see ``IBeaconSightings`` for collecting
     ///     them over time.
     /// - Returns: The position, or `nil` if c3nav couldn't determine one.
