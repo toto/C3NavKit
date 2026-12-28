@@ -26,6 +26,16 @@ final class ExplorerPositioning {
         }
     }
 
+    /// Whether GPS also uses the connected Wi-Fi access point, e.g. to tell the level.
+    var usesWiFi = false {
+        didSet {
+            guard usesWiFi != oldValue else { return }
+            gps.stop()
+            gps.usesWiFi = usesWiFi
+            if source == .gps { startIfLive() }
+        }
+    }
+
     /// Whether the position is updated continuously, shown in ``LivePositionChip``.
     var isLive = false {
         didSet {
@@ -55,6 +65,7 @@ final class ExplorerPositioning {
         gps.stop()
         beacons = Self.makeBeacons(client: model.client, simulated: simulated)
         gps = Self.makeGPS(model: model)
+        gps.usesWiFi = usesWiFi
         startIfLive()
     }
 

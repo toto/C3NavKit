@@ -40,10 +40,17 @@ final class FakeGPS {
     }
 }
 
+/// Stands in for the Wi-Fi the device is connected to.
+@MainActor
+final class FakeWiFi {
+    var accessPoint = WiFiMeasurement(bssid: "0:1:2:3:4:5", ssid: "40C3")
+}
+
 @MainActor
 struct GPSPositioningTests {
     let server = FakeC3NavServer()
     let gps = FakeGPS()
+    let wifi = FakeWiFi()
 
     init() {
         // The map's origin is at 0° N, 9° E.
@@ -58,6 +65,23 @@ struct GPSPositioningTests {
         await model.load()
         return C3NavGPSPositioning(model: model, updates: gps.updates)
     }
+
+    /// Uses Wi-Fi, connected to an access point that c3nav knows on level 2, at (100, 80).
+    func makeWiFiPositioning(isKnown: Bool = true) async -> C3NavGPSPositioning {
+        let found = Fixtures.locateFound
+            .replacingOccurrences(of: #""level": 1"#, with: #""level": 2"#)
+            .replacingOccurrences(of: "[191.53, 164.01]", with: "[100, 80]")
+            .replacingOccurrences(of: #""precision": 3.25"#, with: #""precision": null"#)
+        server.setResponse(Data((isKnown ? found : Fixtures.locateNotFound).utf8), for: C3NavClient.Path.locate)
+        let model = C3NavMapModel(client: server.client, storage: .inMemory)
+        await model.load()
+        let positioning = C3NavGPSPositioning(model: model, updates: gps.updates, accessPoint: { [wifi] in wifi.accessPoint })
+        positioning.accessPointInterval = .milliseconds(20)
+        positioning.usesWiFi = true
+        return positioning
+    }
+
+    var lookups: Int { server.postedBodies(to: C3NavClient.Path.locate).count }
 
     /// Waits until a condition holds.
     func until(_ condition: () -> Bool) async throws {
@@ -249,6 +273,120 @@ struct GPSPositioningTests {
         #expect(positioning.state == .running)
         #expect(positioning.failure == nil)
         positioning.stop()
+    }
+
+    // MARK: - Wi-Fi
+
+    @Test func wiFiIsOffByDefault() async throws {
+        let positioning = await makeWiFiPositioning()
+        positioning.usesWiFi = false
+        let request = Task { try await positioning.requestPosition() }
+        try await until { gps.isRunning }
+        gps.report(east: 100, north: 80)
+        #expect(try await request.value.isLevelAssumed)
+        #expect(lookups == 0)
+    }
+
+    @Test func theAccessPointTellsTheLevel() async throws {
+        let positioning = await makeWiFiPositioning()
+        let request = Task { try await positioning.requestPosition() }
+        try await until { gps.isRunning }
+        gps.report(east: 110, north: 80, precision: 10)
+        let position = try await request.value
+        // GPS is more precise than the access point.
+        expect(position, x: 110, y: 80)
+        #expect(position.precision == 10)
+        #expect(position.levelID == 2)
+        #expect(!position.isLevelAssumed)
+        #expect(position.id.hasPrefix("c:1:"))
+    }
+
+    @Test func impreciseGPSGivesWayToTheAccessPoint() async throws {
+        let positioning = await makeWiFiPositioning()
+        let request = Task { try await positioning.requestPosition(timeout: .milliseconds(300)) }
+        try await until { gps.isRunning }
+        gps.report(east: 150, north: 80, precision: 80)
+        let position = try await request.value
+        expect(position, x: 100, y: 80)
+        #expect(position.precision == 30)
+        #expect(position.levelID == 2)
+    }
+
+    @Test func knownAccessPointsDontWaitForGPS() async throws {
+        let positioning = await makeWiFiPositioning()
+        positioning.gpsGracePeriod = .milliseconds(50)
+        let start = ContinuousClock.now
+        let request = Task { try await positioning.requestPosition(timeout: .seconds(20)) }
+        try await until { gps.isRunning }
+        // As seen inside at 40C3.
+        gps.report(east: 110, north: 80, precision: 2000)
+        gps.send(GPSUpdate(isUnavailable: true))
+        expect(try await request.value, x: 100, y: 80)
+        #expect(ContinuousClock.now - start < .seconds(10))
+    }
+
+    @Test func farAwayAccessPointsAreIgnored() async throws {
+        let positioning = await makeWiFiPositioning()
+        let request = Task { try await positioning.requestPosition() }
+        try await until { gps.isRunning }
+        gps.report(east: 300, north: 80, precision: 5)
+        let position = try await request.value
+        expect(position, x: 300, y: 80)
+        #expect(position.levelID == 1)
+        #expect(position.isLevelAssumed)
+    }
+
+    @Test func unknownAccessPointsChangeNothing() async throws {
+        let positioning = await makeWiFiPositioning(isKnown: false)
+        positioning.start()
+        try await until { gps.isRunning }
+        gps.report(east: 100, north: 80)
+        try await until { positioning.position != nil && lookups == 1 }
+        try await Task.sleep(for: .milliseconds(150))
+        #expect(positioning.position?.isLevelAssumed == true)
+        // c3nav isn't asked again and again.
+        #expect(lookups == 1)
+        positioning.stop()
+    }
+
+    @Test func wiFiWorksWithoutAProjection() async throws {
+        server.setResponse(Data(#"{"pipeline": null}"#.utf8), for: C3NavClient.Path.projection)
+        let positioning = await makeWiFiPositioning()
+        #expect(positioning.isAvailable)
+        let request = Task { try await positioning.requestPosition() }
+        try await until { gps.isRunning }
+        gps.report(east: 0)
+        expect(try await request.value, x: 100, y: 80)
+        positioning.usesWiFi = false
+        #expect(!positioning.isAvailable)
+        #expect(positioning.position == nil)
+    }
+
+    @Test func followsTheAccessPoint() async throws {
+        let positioning = await makeWiFiPositioning()
+        positioning.start()
+        // Also without GPS.
+        try await until { positioning.position?.levelID == 2 }
+        #expect(positioning.failure == nil)
+
+        // Disconnected.
+        let accessPoint = wifi.accessPoint
+        wifi.accessPoint = nil
+        try await until { positioning.position == nil }
+        wifi.accessPoint = accessPoint
+        try await until { positioning.position != nil }
+        #expect(lookups == 1)
+
+        // GPS is sure that it's somewhere else.
+        try await until { gps.isRunning }
+        gps.report(east: 5000)
+        try await until { positioning.failure == .outsideMap }
+        #expect(positioning.position == nil)
+
+        positioning.stop()
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(positioning.position == nil)
+        #expect(positioning.state == .stopped)
     }
 
     // MARK: - Model

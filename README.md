@@ -54,6 +54,8 @@ shown; it holds the camera, selection, loaded data and downloads.
 | `UIBackgroundModes`: `processing` | Same | Info.plist, or *Signing & Capabilities ▸ Background Modes ▸ Background processing* |
 | `NSLocationWhenInUseUsageDescription` | Only with positioning (`C3NavGPSPositioning`, `C3NavBeaconPositioning`) | Info.plist, e.g. "Finds where you are at the venue with GPS or its Bluetooth beacons." |
 | `NSLocationTemporaryUsageDescriptionDictionary` | Same, to ask for precise location when people allowed approximate location only (`fullAccuracyPurposeKey`) | Info.plist: your purpose key and why, e.g. "Your position on the map can only be found with your precise location." |
+| `com.apple.developer.networking.wifi-info` | Only with `C3NavGPSPositioning.usesWiFi` (iOS and Mac Catalyst) | *Signing & Capabilities ▸ Access Wi-Fi Information* |
+| `com.apple.security.personal-information.location` | macOS and Mac Catalyst, sandboxed apps with positioning | *Signing & Capabilities ▸ App Sandbox ▸ Location* |
 
 Nothing else is needed: c3nav is reached over HTTPS, and no location or other permissions
 are requested unless you start positioning.
@@ -338,8 +340,25 @@ shows that with the circle around the dot. Positions that may be off by more tha
 move along when people switch it. `position.isLevelAssumed` tells these from c3nav's.
 Directions from "My Location" start on that level.
 
+**Wi-Fi.** On iOS and Mac Catalyst, the access point the device is connected to can tell
+the level:
+
+```swift
+positioning.usesWiFi = true  // before looking for the position
+```
+
+c3nav is then asked where that access point is. If it knows, positions are on the access
+point's level, and at the access point itself while GPS is off by more than 30 m
+(`accessPointPrecision`). That also works on instances without a projection. If c3nav doesn't
+know it, or the device isn't on the venue's Wi-Fi, nothing changes. Neither does it if GPS
+is sure that the device is elsewhere: devices stay connected for a while when they move away.
+The system tells the connected access point only, not the others around, and none in the
+Simulator. To send access points you know from elsewhere, use
+`client.locate(wifi: [WiFiMeasurement(…)])`.
+
 **Privacy.** Coordinates are converted on the device; c3nav isn't asked. Only directions
-from or to the position send c3nav the point on its map. The projection is stored with the
+from or to the position send c3nav the point on its map, and `usesWiFi` (off by default) the
+access point's address and network name. The projection is stored with the
 map, so GPS also works offline.
 
 It follows the device without a `CLLocationManager`, so it doesn't interfere with your

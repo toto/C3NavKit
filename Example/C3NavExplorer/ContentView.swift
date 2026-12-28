@@ -295,6 +295,11 @@ extension ContentView {
                     Text("GPS").tag(ExplorerPositioning.Source.gps)
                 }
                 .pickerStyle(.menu)
+                #if os(iOS)
+                if positioning.source == .gps {
+                    Toggle("Use Wi-Fi", systemImage: "wifi", isOn: $positioning.usesWiFi)
+                }
+                #endif
                 Toggle("Live Position", systemImage: "location.circle", isOn: $positioning.isLive)
                 Toggle("Simulate Beacons", systemImage: "dot.radiowaves.left.and.right", isOn: $simulatesPositioning)
             }
@@ -507,7 +512,7 @@ struct Instance: Identifiable, Hashable {
         Instance(name: "37C3", url: URL(string: "https://37c3.c3nav.de")!),
     ]
 
-    static let `default` = known[1]
+    static let `default` = known[0]
 
     /// HTTP Basic credentials for staging instances, from `Credentials.plist` next to this
     /// file. That file is gitignored: it maps hosts to dictionaries with `user` and

@@ -29,6 +29,28 @@ struct PositioningTests {
         #expect(peers[1].keys.sorted() == ["major", "minor", "uuid"])
     }
 
+    @Test func sendsWiFiAccessPointsAsC3navExpectsThem() async throws {
+        server.setResponse(Data(Fixtures.locateFound.utf8), for: C3NavClient.Path.locate)
+        let accessPoint = try #require(WiFiMeasurement(bssid: "0:1A:2b:3:4:5", ssid: "40C3"))
+        let position = try await server.client.locate(wifi: [accessPoint])
+        #expect(position?.levelID == 1)
+
+        let body = try #require(server.postedBodies(to: C3NavClient.Path.locate).first)
+        let json = try #require(try JSONSerialization.jsonObject(with: body) as? [String: Any])
+        #expect((json["ibeacon_peers"] as? [Any])?.isEmpty == true)
+        let peers = try #require(json["wifi_peers"] as? [[String: Any]])
+        #expect(peers.count == 1)
+        #expect(peers[0].keys.sorted() == ["bssid", "rssi", "ssid"])
+        #expect(peers[0]["bssid"] as? String == "00:1a:2b:03:04:05")
+        #expect(peers[0]["ssid"] as? String == "40C3")
+        #expect(peers[0]["rssi"] as? Int == -50)
+    }
+
+    @Test(arguments: ["", "00:00:00:00:00:00", "1:2:3:4:5", "1:2:3:4:5:6:7", "1:2:3:4:5:6:", "1:2:3:4:5:xy", "001:2:3:4:5:6"])
+    func invalidBSSIDsAreRejected(bssid: String) {
+        #expect(WiFiMeasurement(bssid: bssid, ssid: "40C3") == nil)
+    }
+
     @Test func decodesThePosition() async throws {
         server.setResponse(Data(Fixtures.locateFound.utf8), for: C3NavClient.Path.locate)
         let position = try #require(try await server.client.locate(ibeacons: [IBeaconMeasurement(uuid: uuid, major: 1, minor: 42, distance: 1)]))

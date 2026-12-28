@@ -192,6 +192,8 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = C3NavExplorer/C3NavExplorer.entitlements;
+				"CODE_SIGN_ENTITLEMENTS[sdk=iphoneos*]" = "C3NavExplorer-iOS.entitlements";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = DZM8538E3E;
@@ -237,6 +239,8 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = C3NavExplorer/C3NavExplorer.entitlements;
+				"CODE_SIGN_ENTITLEMENTS[sdk=iphoneos*]" = "C3NavExplorer-iOS.entitlements";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = DZM8538E3E;

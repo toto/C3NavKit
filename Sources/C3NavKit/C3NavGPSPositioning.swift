@@ -1,7 +1,11 @@
 import C3NavCore
 import CoreLocation
 import Foundation
+#if os(iOS)
+import NetworkExtension
+#endif
 import Observation
+import os
 
 /// Finds the device's position with GPS and the system's other location sources, on
 /// instances that say how their map relates to the real world
@@ -10,7 +14,8 @@ import Observation
 /// Optional: nothing in C3NavKit asks for location access unless you call
 /// ``requestPosition(timeout:)`` or ``start()``. It needs
 /// `NSLocationWhenInUseUsageDescription` in your Info.plist and works while your app is in
-/// the foreground. Coordinates are converted on the device and never sent to c3nav.
+/// the foreground. Coordinates are converted on the device and never sent to c3nav. Set
+/// ``usesWiFi`` to also ask c3nav about the connected Wi-Fi access point.
 ///
 /// ```swift
 /// @State private var positioning = C3NavGPSPositioning(model: model)
@@ -26,7 +31,8 @@ import Observation
 ///
 /// GPS is meant for outdoors: inside, it can be off by tens of meters, which
 /// ``C3NavPosition/precision`` tells. It can't tell levels apart either, so positions are on
-/// the level the map shows, and ``C3NavPosition/isLevelAssumed``.
+/// the level the map shows, and ``C3NavPosition/isLevelAssumed``, unless ``usesWiFi`` tells
+/// the level.
 @MainActor
 @Observable
 public final class C3NavGPSPositioning {
@@ -39,7 +45,8 @@ public final class C3NavGPSPositioning {
         case denied
         /// People allowed approximate location only, which is off by kilometers.
         case reducedAccuracy
-        /// The instance doesn't say how to convert GPS coordinates to its map's.
+        /// The instance doesn't say how to convert GPS coordinates to its map's, and Wi-Fi
+        /// isn't used.
         case unavailable
         /// Looking for the position for a ``requestPosition(timeout:)``.
         case locating
@@ -86,19 +93,46 @@ public final class C3NavGPSPositioning {
     /// macOS doesn't have this.
     public var fullAccuracyPurposeKey: String?
 
+    /// Whether to also ask c3nav where the Wi-Fi access point is that the device is
+    /// connected to. Off by default, as it sends c3nav the access point's address and the
+    /// network's name.
+    ///
+    /// If c3nav knows the access point, positions are on its level instead of the one the
+    /// map shows, and at the access point itself while GPS is less precise than
+    /// ``accessPointPrecision``. That also works on instances without a projection.
+    /// Otherwise, and while not connected to the venue's Wi-Fi, nothing changes.
+    ///
+    /// Works on iOS and Mac Catalyst, and needs the *Access Wi-Fi Information* capability
+    /// (`com.apple.developer.networking.wifi-info`). Set it before looking for the position.
+    public var usesWiFi = false {
+        didSet {
+            if !usesWiFi { accessPoint = nil }
+        }
+    }
+    /// How far the device may be from the access point it's connected to, in meters, as
+    /// c3nav doesn't tell.
+    public var accessPointPrecision: Double = 30
+
     public private(set) var state: State = .stopped
     /// Why there's no current position while running, e.g. ``Failure/outsideMap``. `nil`
     /// while waiting for the first one.
-    public private(set) var failure: Failure?
-    /// When ``position`` was determined.
-    public var positionDate: Date? { fix?.date }
-
-    /// Where the device is, on the level the map shows, or `nil` if that's unknown. Changes
-    /// with the map's level too. Kept after a ``requestPosition(timeout:)``; cleared by
-    /// ``stop()``.
-    public var position: C3NavPosition? {
-        fix.flatMap(makePosition)
+    public var failure: Failure? {
+        current == nil ? lastFailure : nil
     }
+    /// When ``position`` was determined.
+    public var positionDate: Date? { current?.date }
+
+    /// Where the device is, or `nil` if that's unknown. On the level the map shows, and
+    /// changes with it, unless ``usesWiFi`` tells the level. Kept after a
+    /// ``requestPosition(timeout:)``; cleared by ``stop()``.
+    public var position: C3NavPosition? {
+        current?.position
+    }
+
+    private static let logger = Logger(subsystem: "C3NavKit", category: "Positioning")
+    /// What was last logged about things that are checked again and again, to log changes only.
+    @ObservationIgnored private var loggedAccessPoint: String?
+    @ObservationIgnored private var loggedPosition: String?
 
     /// A position on the map, without a level.
     private struct Fix {
@@ -107,7 +141,32 @@ public final class C3NavGPSPositioning {
         var date: Date
     }
 
+    /// Where c3nav knows the connected access point to be.
+    private struct AccessPoint {
+        var bssid: String
+        var position: C3NavPosition
+        var date: Date
+    }
+
+    private struct Lookup {
+        var position: C3NavPosition?
+        var date: Date
+    }
+
     private var fix: Fix?
+    private var lastFailure: Failure?
+    private var accessPoint: AccessPoint?
+    /// GPS is sure that the device isn't on the map, whatever the access point says.
+    private var isOutsideMap = false
+    /// What c3nav said about access points, by BSSID.
+    @ObservationIgnored private var lookups: [String: Lookup] = [:]
+    /// The connected access point; `nil` on platforms that don't tell.
+    @ObservationIgnored private let connectedAccessPoint: (@MainActor () async -> WiFiMeasurement?)?
+    /// How long a request waits for GPS once the access point is known.
+    @ObservationIgnored var gpsGracePeriod: Duration = .seconds(2)
+    /// How often to check for another access point while running.
+    @ObservationIgnored var accessPointInterval: Duration = .seconds(3)
+    @ObservationIgnored private var accessPointLoop: Task<Void, Never>?
     @ObservationIgnored private let makeUpdates: @MainActor (_ fullAccuracyPurposeKey: String?) -> AsyncStream<GPSUpdate>
     @ObservationIgnored private var loop: Task<Void, Never>?
     @ObservationIgnored private var expiry: Task<Void, Never>?
@@ -115,25 +174,39 @@ public final class C3NavGPSPositioning {
 
     /// - Parameter model: The map to find positions on.
     public convenience init(model: C3NavMapModel) {
+        #if os(iOS)
+        self.init(model: model, updates: CoreLocationUpdates.stream, accessPoint: ConnectedAccessPoint.current)
+        #else
         self.init(model: model, updates: CoreLocationUpdates.stream)
+        #endif
     }
 
-    init(model: C3NavMapModel, updates: @escaping @MainActor (_ fullAccuracyPurposeKey: String?) -> AsyncStream<GPSUpdate>) {
+    init(
+        model: C3NavMapModel,
+        updates: @escaping @MainActor (_ fullAccuracyPurposeKey: String?) -> AsyncStream<GPSUpdate>,
+        accessPoint: (@MainActor () async -> WiFiMeasurement?)? = nil
+    ) {
         self.model = model
+        connectedAccessPoint = accessPoint
         makeUpdates = updates
     }
 
-    /// Whether positions can be found on the map: it's loaded, and has a projection. Hide or
-    /// disable your UI for GPS otherwise.
+    /// Whether positions can be found on the map: it's loaded, and has a projection or
+    /// Wi-Fi is used. Hide or disable your UI for GPS otherwise.
     public var isAvailable: Bool {
-        model.projection != nil && model.manifest != nil
+        model.manifest != nil && (model.projection != nil || looksUpAccessPoint)
+    }
+
+    private var looksUpAccessPoint: Bool {
+        usesWiFi && connectedAccessPoint != nil
     }
 
     // MARK: - Once
 
     /// Finds the position once: asks for location access if people weren't asked yet, and
     /// waits for a position as good as ``desiredPrecision``, or takes the best one after
-    /// `timeout`. While running (``start()``), returns the current position if there is one.
+    /// `timeout`. With ``usesWiFi`` and an access point c3nav knows, a position as good as
+    /// ``accessPointPrecision`` is enough, and GPS gets 2 more seconds at most. While running (``start()``), returns the current position if there is one.
     ///
     /// Also updates ``position``.
     ///
@@ -144,6 +217,9 @@ public final class C3NavGPSPositioning {
         if state == .running, let position {
             return position
         }
+        Self.logger.notice("Requesting the position; Wi-Fi \(self.wiFiDescription, privacy: .public)")
+        loggedAccessPoint = nil
+        loggedPosition = nil
         pendingRequests += 1
         defer {
             pendingRequests -= 1
@@ -154,12 +230,18 @@ public final class C3NavGPSPositioning {
         setRequestState(.locating)
         do {
             let projection = try await loadedProjection()
-            let best = try await bestFix(projection: projection, timeout: timeout)
+            if let best = try await bestFix(projection: projection, timeout: timeout) {
+                setFix(best)
+            } else {
+                fix = nil
+                isOutsideMap = false
+            }
             // The map may have changed meanwhile, but it's still loaded.
-            guard let position = makePosition(best) else { throw Failure.unavailable }
-            setFix(best)
+            logPosition()
+            guard let position else { throw Failure.noPosition }
             return position
         } catch let failure as Failure {
+            Self.logger.error("No position: \(String(describing: failure), privacy: .public)")
             switch failure {
             case .locationAccessDenied: setRequestState(.denied)
             case .preciseLocationOff: setRequestState(.reducedAccuracy)
@@ -179,11 +261,13 @@ public final class C3NavGPSPositioning {
 
     private enum ScanEvent: Sendable {
         case update(GPSUpdate)
+        case lookedUpAccessPoint
         case timeout
         case ended
     }
 
-    private func bestFix(projection: MapProjection, timeout: Duration) async throws -> Fix {
+    /// The best position from GPS, or `nil` if there's only the one of the ``accessPoint``.
+    private func bestFix(projection: MapProjection?, timeout: Duration) async throws -> Fix? {
         let (events, continuation) = AsyncStream.makeStream(of: ScanEvent.self)
         let updates = makeUpdates(fullAccuracyPurposeKey)
         let forwarding = Task {
@@ -193,16 +277,51 @@ public final class C3NavGPSPositioning {
             continuation.yield(.ended)
         }
         var timer: Task<Void, Never>?
+        var lookup: Task<Void, Never>?
+        var gpsTimer: Task<Void, Never>?
         defer {
             forwarding.cancel()
             timer?.cancel()
+            gpsTimer?.cancel()
+            lookup?.cancel()
         }
+        var isLookingUp = looksUpAccessPoint
 
         var best: Fix?
         var last = Failure.noPosition
         var hasAskedForAccess = false
+        /// Whether waiting longer isn't worth it.
+        func isGoodEnough() -> Bool {
+            guard !isLookingUp else { return false }
+            let isAccessPointKnown = locatedAccessPoint != nil
+            guard projection != nil else { return true }
+            guard let best else { return false }
+            return best.precision <= (isAccessPointKnown ? max(desiredPrecision, accessPointPrecision) : desiredPrecision)
+        }
         scan: for await event in events {
-            guard case .update(let update) = event else { break scan }
+            let update: GPSUpdate
+            switch event {
+            case .update(let newUpdate):
+                update = newUpdate
+            case .lookedUpAccessPoint:
+                isLookingUp = false
+                if isGoodEnough() { break scan }
+                if locatedAccessPoint != nil {
+                    // Inside, GPS may never get better than the access point.
+                    gpsTimer = Task { [gpsGracePeriod] in
+                        guard (try? await Task.sleep(for: gpsGracePeriod)) != nil else { return }
+                        continuation.yield(.timeout)
+                    }
+                }
+                continue
+            case .timeout:
+                Self.logger.notice("Done waiting for GPS; still asking about the access point: \(isLookingUp, privacy: .public)")
+                break scan
+            case .ended:
+                Self.logger.error("CoreLocation stopped sending updates")
+                break scan
+            }
+            log(update)
             if update.authorization == .notDetermined {
                 hasAskedForAccess = true
                 setRequestState(.waitingForAuthorization)
@@ -228,25 +347,34 @@ public final class C3NavGPSPositioning {
                 }
             }
             guard update.authorization == .authorized else { continue }
+            // iOS tells the access point once location access is allowed.
+            if isLookingUp, lookup == nil {
+                lookup = Task {
+                    await updateAccessPoint()
+                    continuation.yield(.lookedUpAccessPoint)
+                }
+            }
+            guard let projection else { continue }
             switch evaluate(update, projection: projection) {
             case .success(let fix):
                 if best.map({ fix.precision <= $0.precision }) ?? true {
                     best = fix
                 }
-                if fix.precision <= desiredPrecision { break scan }
+                if isGoodEnough() { break scan }
             case .failure(.outsideMap):
                 // A better position may turn out to be on the map.
                 last = .outsideMap
                 if let precision = update.location?.precision, precision <= desiredPrecision {
-                    best = nil
-                    break scan
+                    throw last
                 }
             case .failure, nil:
                 break
             }
         }
         try Task.checkCancellation()
-        guard let best else { throw last }
+        // Don't mix in the access point of an earlier request.
+        if isLookingUp, loop == nil { accessPoint = nil }
+        if best == nil, locatedAccessPoint == nil { throw last }
         return best
     }
 
@@ -256,7 +384,11 @@ public final class C3NavGPSPositioning {
     /// asked yet, until ``stop()``.
     public func start() {
         guard loop == nil else { return }
-        failure = nil
+        Self.logger.notice("Following the position; Wi-Fi \(self.wiFiDescription, privacy: .public)")
+        loggedAccessPoint = nil
+        loggedPosition = nil
+        lastFailure = nil
+        isOutsideMap = false
         state = .running
         loop = Task { [weak self] in
             await self?.prepareLoop()
@@ -266,16 +398,27 @@ public final class C3NavGPSPositioning {
                 handle(update)
             }
         }
+        guard connectedAccessPoint != nil else { return }
+        accessPointLoop = Task { [weak self] in
+            while !Task.isCancelled, let interval = self?.accessPointInterval {
+                await self?.updateAccessPoint()
+                try? await Task.sleep(for: interval)
+            }
+        }
     }
 
     /// Stops following the position, and forgets it.
     public func stop() {
         loop?.cancel()
         loop = nil
+        accessPointLoop?.cancel()
+        accessPointLoop = nil
         expiry?.cancel()
         expiry = nil
         fix = nil
-        failure = nil
+        accessPoint = nil
+        isOutsideMap = false
+        lastFailure = nil
         // Position requests keep going.
         state = pendingRequests > 0 ? .locating : .stopped
     }
@@ -288,14 +431,15 @@ public final class C3NavGPSPositioning {
                 continue
             }
             do {
-                if try await knownProjection() == nil {
+                if try await knownProjection() == nil, !looksUpAccessPoint {
                     guard !Task.isCancelled else { return }
                     // Known not to have one.
                     state = .unavailable
-                    failure = .unavailable
+                    lastFailure = .unavailable
                 }
                 return
             } catch {
+                Self.logger.error("Couldn't load the projection: \(String(describing: error), privacy: .public)")
                 try? await Task.sleep(for: .seconds(5))
             }
         }
@@ -306,29 +450,35 @@ public final class C3NavGPSPositioning {
     }
 
     private func handle(_ update: GPSUpdate) {
+        log(update)
+        defer { logPosition() }
         switch update.authorization {
         case .notDetermined:
             state = .waitingForAuthorization
             return
         case .denied:
             state = .denied
+            accessPoint = nil
             clearFix(.locationAccessDenied)
             return
         case .reducedAccuracy:
             state = .reducedAccuracy
+            accessPoint = nil
             clearFix(.preciseLocationOff)
             return
         case .authorized:
             state = .running
-            if failure == .locationAccessDenied || failure == .preciseLocationOff { failure = nil }
+            if lastFailure == .locationAccessDenied || lastFailure == .preciseLocationOff { lastFailure = nil }
         }
         guard let projection = model.projection else { return }
         switch evaluate(update, projection: projection) {
         case .success(let fix): setFix(fix)
-        case .failure(.outsideMap): clearFix(.outsideMap)
+        case .failure(.outsideMap):
+            clearFix(.outsideMap)
+            isOutsideMap = update.location.map { $0.precision <= accessPointPrecision } ?? false
         case .failure(let newFailure):
             // The last position is kept for a while.
-            if fix == nil { failure = newFailure }
+            if fix == nil { lastFailure = newFailure }
         case nil: break
         }
         if update.isStationary {
@@ -338,7 +488,137 @@ public final class C3NavGPSPositioning {
         }
     }
 
+    // MARK: - Wi-Fi
+
+    /// Asks c3nav where the connected access point is, unless it's known already.
+    private func updateAccessPoint() async {
+        guard looksUpAccessPoint, let connectedAccessPoint else { return }
+        let measurement = await connectedAccessPoint()
+        guard !Task.isCancelled else { return }
+        guard let measurement else {
+            logAccessPoint(nil)
+            accessPoint = nil
+            accessPointFailed()
+            return
+        }
+        let bssid = measurement.bssid
+        logAccessPoint(measurement)
+        let lookup: Lookup
+        // Access points c3nav didn't know are asked about again after a while.
+        if let known = lookups[bssid], known.position != nil || Date.now.timeIntervalSince(known.date) < 300 {
+            lookup = known
+        } else {
+            let located: C3NavPosition?
+            do {
+                located = try await model.client.locate(wifi: [measurement])
+            } catch {
+                // Asked again next time.
+                if !Task.isCancelled {
+                    Self.logger.error("Couldn't ask c3nav about \(bssid): \(String(describing: error), privacy: .public)")
+                    accessPoint = nil
+                    accessPointFailed()
+                }
+                return
+            }
+            if let located {
+                Self.logger.notice("c3nav knows \(bssid): level \(located.levelID, privacy: .public), \(String(describing: located.point)), \"\(located.subtitle)\"")
+                if model.manifest?.levels.contains(where: { $0.id == located.levelID }) != true {
+                    Self.logger.error("The map has no level \(located.levelID, privacy: .public)")
+                }
+            } else {
+                Self.logger.notice("c3nav doesn't know \(bssid)")
+            }
+            lookup = Lookup(position: located, date: .now)
+            lookups[bssid] = lookup
+        }
+        // It may have been switched off meanwhile.
+        guard !Task.isCancelled, looksUpAccessPoint else { return }
+        accessPoint = lookup.position.map { AccessPoint(bssid: bssid, position: $0, date: .now) }
+        if accessPoint == nil { accessPointFailed() }
+        if loop != nil { logPosition() }
+    }
+
+    /// Without a projection, there's nothing else to wait for.
+    private func accessPointFailed() {
+        if loop != nil, state == .running, model.manifest != nil, model.projection == nil, lastFailure == nil {
+            lastFailure = .noPosition
+        }
+    }
+
+    /// The position of the access point, if it's on a level of the map.
+    private var locatedAccessPoint: C3NavPosition? {
+        guard var position = accessPoint?.position,
+              model.manifest?.levels.contains(where: { $0.id == position.levelID }) == true
+        else { return nil }
+        position.precision = position.precision ?? accessPointPrecision
+        return position
+    }
+
+    // MARK: - Logging
+
+    private var wiFiDescription: String {
+        if connectedAccessPoint == nil { return "isn't supported here" }
+        return usesWiFi ? "is on" : "is off"
+    }
+
+    private func log(_ update: GPSUpdate) {
+        guard let location = update.location else {
+            Self.logger.info("GPS: \(String(describing: update.authorization), privacy: .public), no location, unavailable: \(update.isUnavailable, privacy: .public)")
+            return
+        }
+        let point = model.projection?.mapPoint(latitude: location.latitude, longitude: location.longitude)
+        Self.logger.info("GPS: \(String(describing: update.authorization), privacy: .public), \(location.latitude), \(location.longitude) ±\(location.precision, privacy: .public) m, \(Date.now.timeIntervalSince(location.date), privacy: .public) s old, on the map: \(String(describing: point))")
+    }
+
+    private func logAccessPoint(_ measurement: WiFiMeasurement?) {
+        let bssid = measurement?.bssid ?? "none"
+        guard bssid != loggedAccessPoint else { return }
+        loggedAccessPoint = bssid
+        if let measurement {
+            Self.logger.notice("Connected to \(bssid) of \"\(measurement.ssid)\"")
+        } else {
+            Self.logger.error("The system tells no access point: no Wi-Fi, no precise location, or no Access Wi-Fi Information capability")
+        }
+    }
+
+    /// Logs where the position comes from, when that changes.
+    private func logPosition() {
+        let message: String
+        if let current {
+            let source = if current.position.isLevelAssumed {
+                locatedAccessPoint == nil ? "GPS, level assumed" : "GPS, level assumed as the access point is too far away"
+            } else {
+                fix.map { $0.point == current.position.point } == true ? "GPS, on the access point's level" : "the access point"
+            }
+            message = "Position from \(source); level \(current.position.levelID)"
+        } else {
+            message = "No position: \(lastFailure.map { String(describing: $0) } ?? "still looking")"
+        }
+        guard message != loggedPosition else { return }
+        loggedPosition = message
+        Self.logger.notice("\(message, privacy: .public)")
+    }
+
     // MARK: - Positions
+
+    /// Combines GPS and the access point.
+    private var current: (position: C3NavPosition, date: Date)? {
+        guard let accessPoint, let located = locatedAccessPoint, let precision = located.precision else {
+            return fix.flatMap { fix in makePosition(fix).map { ($0, fix.date) } }
+        }
+        guard let fix else {
+            return isOutsideMap ? nil : (located, accessPoint.date)
+        }
+        // Devices stay connected to an access point for a while when they move away. If GPS
+        // is sure they did, the level isn't certain either.
+        guard fix.point.distance(to: located.point) <= fix.precision + 2 * precision else {
+            return makePosition(fix).map { ($0, fix.date) }
+        }
+        guard fix.precision <= precision else {
+            return (located, accessPoint.date)
+        }
+        return makePosition(fix, levelID: located.levelID).map { ($0, fix.date) }
+    }
 
     /// The map's projection, loading it if it isn't yet.
     private func knownProjection() async throws -> MapProjection? {
@@ -348,8 +628,10 @@ public final class C3NavGPSPositioning {
         return try await model.loadProjection()
     }
 
-    private func loadedProjection() async throws -> MapProjection {
-        guard let projection = try await knownProjection(), model.manifest != nil else {
+    /// - Returns: `nil` if there's none, but Wi-Fi is used.
+    private func loadedProjection() async throws -> MapProjection? {
+        let projection = try await knownProjection()
+        guard model.manifest != nil, projection != nil || looksUpAccessPoint else {
             throw Failure.unavailable
         }
         return projection
@@ -373,7 +655,8 @@ public final class C3NavGPSPositioning {
 
     private func setFix(_ newFix: Fix) {
         fix = newFix
-        failure = nil
+        isOutsideMap = false
+        lastFailure = nil
         expiry?.cancel()
         expiry = nil
         // A single request's position stays.
@@ -388,12 +671,18 @@ public final class C3NavGPSPositioning {
         expiry?.cancel()
         expiry = nil
         fix = nil
-        failure = newFailure
+        isOutsideMap = false
+        lastFailure = newFailure
     }
 
-    private func makePosition(_ fix: Fix) -> C3NavPosition? {
-        guard let manifest = model.manifest, let level = assumedLevel(in: manifest) else { return nil }
-        return C3NavPosition(point: fix.point, assumedLevel: level, precision: fix.precision, grid: manifest.settings.grid)
+    /// - Parameter levelID: The level, if it's known.
+    private func makePosition(_ fix: Fix, levelID: Int? = nil) -> C3NavPosition? {
+        guard let manifest = model.manifest else { return nil }
+        let knownLevel = levelID.flatMap { id in manifest.levels.first { $0.id == id } }
+        guard let level = knownLevel ?? assumedLevel(in: manifest) else { return nil }
+        var position = C3NavPosition(point: fix.point, assumedLevel: level, precision: fix.precision, grid: manifest.settings.grid)
+        position.isLevelAssumed = knownLevel == nil
+        return position
     }
 
     /// The level the map shows, or the main level it belongs to.
@@ -492,3 +781,19 @@ extension GPSUpdate {
         isUnavailable = update.locationUnavailable
     }
 }
+
+#if os(iOS)
+/// The Wi-Fi access point the device is connected to, also on Mac Catalyst.
+enum ConnectedAccessPoint {
+    /// `nil` without Wi-Fi, the *Access Wi-Fi Information* capability or precise location.
+    @MainActor
+    static func current() async -> WiFiMeasurement? {
+        // The system doesn't tell the signal strength here.
+        await withCheckedContinuation { continuation in
+            NEHotspotNetwork.fetchCurrent { network in
+                continuation.resume(returning: network.flatMap { WiFiMeasurement(bssid: $0.bssid, ssid: $0.ssid) })
+            }
+        }
+    }
+}
+#endif
