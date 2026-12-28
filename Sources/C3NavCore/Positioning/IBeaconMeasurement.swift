@@ -4,7 +4,7 @@ import CoreLocation
 #endif
 
 /// One iBeacon as measured by the device, sent to c3nav to locate it; see
-/// ``C3NavClient/locate(ibeacons:)``.
+/// ``C3NavClient/locate(wifi:ibeacons:)``.
 public struct IBeaconMeasurement: Hashable, Sendable {
     /// The UUID c3nav's own locator beacons use, the one the c3nav website scans for.
     public static let c3navUUID = UUID(uuidString: "A142621A-2F42-09B3-245B-E1AC6356E9B0")!

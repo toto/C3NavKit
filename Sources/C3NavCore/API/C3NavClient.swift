@@ -155,23 +155,28 @@ public struct C3NavClient: Sendable {
 
     // MARK: - Positioning
 
-    /// Asks c3nav where the device is, from the iBeacons it sees.
+    /// Asks c3nav where the device is, from the Wi-Fi access points and iBeacons it sees.
+    ///
+    /// c3nav finds a position from access points it knows the place of. With a single one,
+    /// that's the access point's own position, on its level and without a precision.
     ///
     /// Locating with iBeacons is experimental in c3nav: an instance only finds a position
     /// from them if its locator uses iBeacons and knows where the beacons are. Instances
     /// that collect measurements for their editors store what you send for signed-in
     /// users who allowed that.
     ///
-    /// - Parameter ibeacons: The beacons the device sees; see ``IBeaconSightings`` for
-    ///   collecting them over time.
+    /// - Parameters:
+    ///   - wifi: The access points the device sees. iOS only tells the connected one.
+    ///   - ibeacons: The beacons the device sees; see ``IBeaconSightings`` for collecting
+    ///     them over time.
     /// - Returns: The position, or `nil` if c3nav couldn't determine one.
-    public func locate(ibeacons: [IBeaconMeasurement]) async throws -> C3NavPosition? {
+    public func locate(wifi: [WiFiMeasurement] = [], ibeacons: [IBeaconMeasurement] = []) async throws -> C3NavPosition? {
         // Guests may only read with the `anonymous` key, and locating is a POST request.
         var client = self
         if apiKey == Self.anonymousKey {
             client.apiKey = try await guestKey()
         }
-        let data = try await client.post(Path.locate, body: LocateRequest(ibeaconPeers: ibeacons))
+        let data = try await client.post(Path.locate, body: LocateRequest(wifiPeers: wifi, ibeaconPeers: ibeacons))
         return try Self.position(from: data)
     }
 
@@ -217,8 +222,8 @@ public struct C3NavClient: Sendable {
     }
 
     struct LocateRequest: Encodable {
-        // c3nav requires both lists. Apps can't scan for Wi-Fi networks on Apple platforms.
-        var wifiPeers: [Never] = []
+        // c3nav requires both lists.
+        let wifiPeers: [WiFiMeasurement]
         let ibeaconPeers: [IBeaconMeasurement]
     }
 
