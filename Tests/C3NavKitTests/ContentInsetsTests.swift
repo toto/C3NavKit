@@ -67,6 +67,29 @@ struct ContentInsetsTests {
         #expect(model.viewport.zoom == 0)
     }
 
+    @Test func pointPickerReachesTheVenuesCorners() {
+        let model = makeModel()
+        model.setContentInsets(sheet, animated: false)
+        // At 4 pt/m, the 340 × 200 pt above the sheet show 85 × 50 m, their middle 50 m
+        // above the view's center. This puts that middle on the venue's corner (−30, −30).
+        let corner = MapViewport(center: MapPoint(x: -30, y: -80), zoom: 2)
+        model.setViewport(corner)
+        // Normally the venue fills the part above the sheet, which keeps its middle 42.5 m and
+        // 25 m inside the corner of the venue (−30, −30).
+        #expect(model.centerPoint?.point.x == 12.5)
+        #expect(model.centerPoint?.point.y == -5)
+
+        model.pointPickerDidAppear()
+        model.setViewport(corner)
+        // With a picker, its pin above the sheet reaches the corner.
+        #expect(model.centerPoint?.point.x == -30)
+        #expect(model.centerPoint?.point.y == -30)
+
+        model.pointPickerDidDisappear()
+        // Back within the usual bounds.
+        #expect(model.viewport.center.x == 12.5)
+    }
+
     @Test func revealDoesNothingWhenVisible() {
         let model = makeModel()
         model.selectedLocationID = stage.id
