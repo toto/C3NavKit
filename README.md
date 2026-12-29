@@ -356,6 +356,17 @@ iOS tells the connected access point only, not the others around, and none in th
 Simulator. To send access points you know from elsewhere, use
 `client.locate(wifi: [WiFiMeasurement(…)])`.
 
+**Wi-Fi only.** To leave GPS out, e.g. as a setting for people:
+
+```swift
+positioning.usesWiFi = true
+positioning.usesGPS = false  // before looking for the position
+```
+
+Positions then come from Wi-Fi alone, and `isAvailable` is `false` without Wi-Fi. CoreLocation
+still runs, as location access is what lets the system tell the access point, but its
+positions are ignored.
+
 **Wi-Fi scans on Macs.** On macOS and Mac Catalyst, `usesWiFi` also scans for all access
 points around with CoreWLAN, and c3nav finds a position between the strongest ones it knows.
 That works without being connected to the venue's Wi-Fi. A scan takes several seconds, so

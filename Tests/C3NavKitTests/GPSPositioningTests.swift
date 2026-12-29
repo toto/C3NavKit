@@ -377,6 +377,52 @@ struct GPSPositioningTests {
         #expect(positioning.position == nil)
     }
 
+    @Test func wiFiOnlyIgnoresGPS() async throws {
+        let positioning = await makeWiFiPositioning()
+        positioning.usesGPS = false
+        #expect(positioning.isAvailable)
+        let request = Task { try await positioning.requestPosition() }
+        // Still runs, for location access.
+        try await until { gps.isRunning }
+        gps.report(east: 110, north: 80, precision: 2)
+        let position = try await request.value
+        expect(position, x: 100, y: 80)
+        #expect(position.levelID == 2)
+        #expect(position.precision == 30)
+    }
+
+    @Test func wiFiOnlyFailsWithoutAKnownAccessPoint() async throws {
+        let positioning = await makeWiFiPositioning(isKnown: false)
+        positioning.usesGPS = false
+        let request = Task { try await positioning.requestPosition(timeout: .seconds(20)) }
+        try await until { gps.isRunning }
+        gps.report(east: 100, north: 80)
+        await #expect(throws: C3NavGPSPositioning.Failure.noPosition) { try await request.value }
+    }
+
+    @Test func wiFiOnlyFollowsTheAccessPoint() async throws {
+        let positioning = await makeWiFiPositioning()
+        positioning.usesGPS = false
+        positioning.start()
+        try await until { gps.isRunning }
+        gps.report(east: 110, north: 80, precision: 2)
+        try await until { positioning.position?.levelID == 2 }
+        expect(positioning.position, x: 100, y: 80)
+        // GPS being sure that it's somewhere else changes nothing.
+        gps.report(east: 5000)
+        try await Task.sleep(for: .milliseconds(100))
+        expect(positioning.position, x: 100, y: 80)
+        positioning.stop()
+    }
+
+    @Test func neitherGPSNorWiFiIsUnavailable() async throws {
+        let positioning = await makePositioning()
+        #expect(positioning.isAvailable)
+        positioning.usesGPS = false
+        #expect(!positioning.isAvailable)
+        await #expect(throws: C3NavGPSPositioning.Failure.unavailable) { try await positioning.requestPosition() }
+    }
+
     // MARK: - Wi-Fi scans
 
     @Test func requestsScan() async throws {
