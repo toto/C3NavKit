@@ -674,6 +674,27 @@ public final class C3NavMapModel {
         ))
     }
 
+    /// How many ``C3NavMapPointPicker``s are shown. While one is, panning lets its pin reach
+    /// every point of the venue, even near its edges, rather than keeping the venue across
+    /// the whole visible map.
+    @ObservationIgnored private var pointPickerCount = 0
+
+    /// Called by ``C3NavMapPointPicker`` when it appears.
+    func pointPickerDidAppear() {
+        pointPickerCount += 1
+    }
+
+    /// Called by ``C3NavMapPointPicker`` when it disappears. With the last one gone, the map
+    /// moves back within its usual bounds.
+    func pointPickerDidDisappear() {
+        pointPickerCount = max(0, pointPickerCount - 1)
+        guard pointPickerCount == 0, viewportAnimation == nil else { return }
+        let settled = constrained(viewport)
+        if settled != viewport {
+            animate(to: settled, curve: .easeOut(duration: 0.35))
+        }
+    }
+
     /// Called by ``C3NavMapView`` on a long press.
     func dropPin(at screenPoint: CGPoint) {
         guard allowsDroppingPins, let point = droppablePoint(at: screenPoint) else { return }
@@ -836,7 +857,8 @@ public final class C3NavMapModel {
     /// Where the view's center may be at `zoom`, so that the venue (where locations are,
     /// and the initial view, with a 10 % margin) covers the part of the view not covered
     /// by ``contentInsets`` or the safe area, or stays fully in it where it's smaller. Until locations are
-    /// loaded, the center just stays on the map.
+    /// loaded, the center just stays on the map. While a ``C3NavMapPointPicker`` is shown,
+    /// only its pin, in the middle of that part, has to stay on the venue.
     private func centerRange(atZoom zoom: Double) -> (x: ClosedRange<Double>, y: ClosedRange<Double>)? {
         guard let manifest else { return nil }
         guard let content = locations?.contentBounds else {
@@ -847,10 +869,17 @@ public final class C3NavMapModel {
         let pointsPerMeter = pow(2, zoom)
         let insets = coveredInsets
         // The uncovered part of the view, in meters from its center (y pointing up).
-        let left = (insets.leading - viewSize.width / 2) / pointsPerMeter
-        let right = (viewSize.width / 2 - insets.trailing) / pointsPerMeter
-        let bottom = (insets.bottom - viewSize.height / 2) / pointsPerMeter
-        let top = (viewSize.height / 2 - insets.top) / pointsPerMeter
+        var left = (insets.leading - viewSize.width / 2) / pointsPerMeter
+        var right = (viewSize.width / 2 - insets.trailing) / pointsPerMeter
+        var bottom = (insets.bottom - viewSize.height / 2) / pointsPerMeter
+        var top = (viewSize.height / 2 - insets.top) / pointsPerMeter
+        if pointPickerCount > 0 {
+            // Just the pin: the middle of the uncovered part.
+            left = (left + right) / 2
+            right = left
+            bottom = (bottom + top) / 2
+            top = bottom
+        }
         return (
             Self.centerRange(from: bounds.minX, to: bounds.maxX, visibleFrom: left, to: right),
             Self.centerRange(from: bounds.minY, to: bounds.maxY, visibleFrom: bottom, to: top)

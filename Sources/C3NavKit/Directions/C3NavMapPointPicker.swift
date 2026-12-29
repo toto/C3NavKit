@@ -16,7 +16,8 @@ import SwiftUI
 /// ```
 ///
 /// The pin stands in the middle of the part of the map not covered by your UI (see
-/// ``C3NavMapModel/setContentInsets(_:animated:)``) or bars.
+/// ``C3NavMapModel/setContentInsets(_:animated:)``) or bars. While the picker is shown, the
+/// map can be moved until the pin reaches the venue's edges.
 public struct C3NavMapPointPicker: View {
     let model: C3NavMapModel
     let prompt: Text
@@ -58,5 +59,8 @@ public struct C3NavMapPointPicker: View {
                 .allowsHitTesting(false)
         }
         .accessibilityElement(children: .combine)
+        // Lets the map move far enough for the pin to reach the venue's edges.
+        .onAppear { model.pointPickerDidAppear() }
+        .onDisappear { model.pointPickerDidDisappear() }
     }
 }
