@@ -16,7 +16,7 @@ import os
 /// `NSLocationWhenInUseUsageDescription` in your Info.plist and works while your app is in
 /// the foreground. Coordinates are converted on the device and never sent to c3nav. Set
 /// ``usesWiFi`` to also ask c3nav about the connected Wi-Fi access point, and on Macs about
-/// all access points around.
+/// all access points around, and turn off ``usesGPS`` to find the position with Wi-Fi only.
 ///
 /// ```swift
 /// @State private var positioning = C3NavGPSPositioning(model: model)
@@ -116,6 +116,19 @@ public final class C3NavGPSPositioning {
             if !usesWiFi {
                 accessPoint = nil
                 scanned = nil
+            }
+        }
+    }
+    /// Whether to use the positions CoreLocation finds, from GPS and the system's other
+    /// location sources. On by default. Turn it off, with ``usesWiFi`` on, to find the
+    /// position with Wi-Fi only: CoreLocation still runs then, as location access is what
+    /// lets the system tell the access point, but its positions are ignored. Set it before
+    /// looking for the position.
+    public var usesGPS = true {
+        didSet {
+            if !usesGPS {
+                fix = nil
+                isOutsideMap = false
             }
         }
     }
@@ -230,10 +243,10 @@ public final class C3NavGPSPositioning {
         makeUpdates = updates
     }
 
-    /// Whether positions can be found on the map: it's loaded, and has a projection or
-    /// Wi-Fi is used. Hide or disable your UI for GPS otherwise.
+    /// Whether positions can be found on the map: it's loaded, and has a projection while
+    /// ``usesGPS``, or Wi-Fi is used. Hide or disable your UI for GPS otherwise.
     public var isAvailable: Bool {
-        model.manifest != nil && (model.projection != nil || looksUpAccessPoint)
+        model.manifest != nil && (usesGPS && model.projection != nil || looksUpAccessPoint)
     }
 
     private var looksUpAccessPoint: Bool {
@@ -500,7 +513,7 @@ public final class C3NavGPSPositioning {
                 continue
             }
             do {
-                if try await knownProjection() == nil, !looksUpAccessPoint {
+                if try await gpsProjection() == nil, !looksUpAccessPoint {
                     guard !Task.isCancelled else { return }
                     // Known not to have one.
                     state = .unavailable
@@ -542,7 +555,7 @@ public final class C3NavGPSPositioning {
             state = .running
             if lastFailure == .locationAccessDenied || lastFailure == .preciseLocationOff { lastFailure = nil }
         }
-        guard let projection = model.projection else { return }
+        guard usesGPS, let projection = model.projection else { return }
         switch evaluate(update, projection: projection) {
         case .success(let fix): setFix(fix)
         case .failure(.outsideMap):
@@ -644,9 +657,9 @@ public final class C3NavGPSPositioning {
         if scanAccessPoints == nil { wiFiFailed() }
     }
 
-    /// Without a projection, there's nothing else to wait for.
+    /// Without a projection, or without GPS, there's nothing else to wait for.
     private func wiFiFailed() {
-        if loop != nil, state == .running, model.manifest != nil, model.projection == nil, lastFailure == nil {
+        if loop != nil, state == .running, model.manifest != nil, !usesGPS || model.projection == nil, lastFailure == nil {
             lastFailure = .noPosition
         }
     }
@@ -666,8 +679,9 @@ public final class C3NavGPSPositioning {
     // MARK: - Logging
 
     private var wiFiDescription: String {
-        if connectedAccessPoint == nil { return "isn't supported here" }
-        return usesWiFi ? "is on" : "is off"
+        let gps = usesGPS ? "" : ", GPS is off"
+        if connectedAccessPoint == nil { return "isn't supported here\(gps)" }
+        return (usesWiFi ? "is on" : "is off") + gps
     }
 
     private func log(_ update: GPSUpdate) {
@@ -737,9 +751,14 @@ public final class C3NavGPSPositioning {
         return try await model.loadProjection()
     }
 
-    /// - Returns: `nil` if there's none, but Wi-Fi is used.
+    /// The projection for GPS positions: `nil` without ``usesGPS``.
+    private func gpsProjection() async throws -> MapProjection? {
+        usesGPS ? try await knownProjection() : nil
+    }
+
+    /// - Returns: `nil` if there's none or GPS isn't used, but Wi-Fi is.
     private func loadedProjection() async throws -> MapProjection? {
-        let projection = try await knownProjection()
+        let projection = try await gpsProjection()
         guard model.manifest != nil, projection != nil || looksUpAccessPoint else {
             throw Failure.unavailable
         }
